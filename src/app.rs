@@ -1,26 +1,27 @@
 use std::time::Duration;
 
 use axum::{
+    Router,
     extract::{FromRequestParts, State},
     http::{HeaderName, Request, StatusCode},
     response::IntoResponse,
-    routing::get,
-    Router,
+    routing::{delete, get, post},
 };
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
     trace::TraceLayer,
 };
 use tracing::warn;
 
-use crate::error::AppError;
+use crate::{api_keys, auth, error::AppError, eso, secrets, ui};
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    pub keks: crate::crypto::KekStore,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +51,31 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route(
+            "/api/v1/external-secrets/{project}/{env}/{*path}",
+            get(eso::fetch_external_secret),
+        )
+        .route(
+            "/api/v1/projects/{project}/api-keys",
+            post(api_keys::create_api_key).get(api_keys::list_api_keys),
+        )
+        .route(
+            "/api/v1/projects/{project}/api-keys/{id}",
+            delete(api_keys::delete_api_key),
+        )
+        .route(
+            "/api/v1/projects/{project}/envs/{env}/secrets",
+            get(secrets::list_secrets).post(secrets::create_secret),
+        )
+        .route(
+            "/api/v1/projects/{project}/envs/{env}/secrets/{*rest}",
+            get(secrets::get_secret)
+                .put(secrets::update_secret)
+                .delete(secrets::delete_secret),
+        )
+        .merge(ui::router())
         .with_state(state)
         .layer(
             TraceLayer::new_for_http().make_span_with(|req: &Request<_>| {
@@ -94,8 +120,7 @@ async fn readyz(
         .await
     {
         warn!(error = %err, "readyz failed");
-        return Err(AppError::service_unavailable("database not ready")
-            .with_request_id(request_id));
+        return Err(AppError::service_unavailable("database not ready").with_request_id(request_id));
     }
 
     Ok((StatusCode::OK, "ok"))
@@ -105,15 +130,24 @@ async fn readyz(
 mod tests {
     use super::*;
     use axum::body::Body;
+    use base64::Engine;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    fn test_keks() -> crate::crypto::KekStore {
+        let key = base64::engine::general_purpose::STANDARD.encode(vec![7u8; 32]);
+        crate::crypto::KekStore::from_parts("k1".to_string(), key, vec![]).unwrap()
+    }
 
     #[tokio::test]
     async fn healthz_returns_ok() {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://localhost/test")
             .expect("pool");
-        let app = build_router(AppState { pool });
+        let app = build_router(AppState {
+            pool,
+            keks: test_keks(),
+        });
 
         let request = axum::http::Request::builder()
             .uri("/healthz")
@@ -131,7 +165,10 @@ mod tests {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://localhost:9/invalid")
             .expect("pool");
-        let app = build_router(AppState { pool });
+        let app = build_router(AppState {
+            pool,
+            keks: test_keks(),
+        });
 
         let request = axum::http::Request::builder()
             .uri("/readyz")

@@ -1,6 +1,7 @@
 use enigma_rs::{
     app::{build_router, create_pool, AppState},
     config::Config,
+    crypto::KekStore,
     startup,
 };
 use tokio::net::TcpListener;
@@ -14,7 +15,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = create_pool(&config.database_url).await?;
     startup::run_migrations(&pool).await?;
 
-    let state = AppState { pool };
+    let keks = KekStore::from_env()?;
+    let state = AppState { pool, keks };
     let app = build_router(state);
 
     let listener = TcpListener::bind(config.http_bind).await?;
