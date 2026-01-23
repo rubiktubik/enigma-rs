@@ -1,4 +1,4 @@
-const { test, expect } = require("./fixtures");
+import { test, expect } from "./fixtures";
 
 test("login redirects to projects", async ({ page, testEnv }) => {
   const { baseUrl, fixtures } = testEnv;

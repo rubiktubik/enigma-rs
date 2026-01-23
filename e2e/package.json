@@ -2,7 +2,7 @@
   "name": "enigma-e2e",
   "private": true,
   "version": "0.1.0",
-  "type": "commonjs",
+  "type": "module",
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
@@ -10,9 +10,13 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.49.1",
+    "@testcontainers/postgresql": "^11.11.0",
+    "@types/node": "^22.10.7",
+    "@types/pg": "^8.16.0",
     "argon2": "^0.31.2",
     "get-port": "^7.0.0",
     "pg": "^8.12.0",
-    "testcontainers": "^10.13.2"
+    "testcontainers": "^11.11.0",
+    "typescript": "^5.4.5"
   }
 }

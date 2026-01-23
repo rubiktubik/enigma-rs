@@ -1,4 +1,4 @@
-E2E tests for Enigma Secret Server.
+E2E tests for Enigma Secret Server (Playwright + TypeScript).
 
 Quick start:
 - cd e2e

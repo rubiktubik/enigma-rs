@@ -1,16 +1,41 @@
-const { PostgreSqlContainer } = require("testcontainers");
-const argon2 = require("argon2");
-const { Client } = require("pg");
-const crypto = require("crypto");
-const getPort = require("get-port");
-const { spawn } = require("child_process");
-const path = require("path");
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import argon2 from "argon2";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import getPort from "get-port";
+import { Client } from "pg";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..", "..");
 
-async function waitForHttpOk(url, timeoutMs = 30_000) {
+type Fixtures = {
+  admin: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  project: {
+    id: string;
+    slug: string;
+    name: string;
+  };
+};
+
+export type TestEnvironment = {
+  baseUrl: string;
+  dbUrl: string;
+  fixtures: Fixtures;
+  teardown: () => Promise<void>;
+};
+
+async function waitForHttpOk(url: string, timeoutMs = 30_000) {
   const start = Date.now();
-  let lastError;
+  let lastError: Error | undefined;
   while (Date.now() - start < timeoutMs) {
     try {
       const res = await fetch(url);
@@ -19,14 +44,14 @@ async function waitForHttpOk(url, timeoutMs = 30_000) {
       }
       lastError = new Error(`unexpected status ${res.status}`);
     } catch (err) {
-      lastError = err;
+      lastError = err instanceof Error ? err : new Error(String(err));
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw lastError || new Error("timeout waiting for server");
 }
 
-async function seedDatabase(dbUrl, fixtures) {
+async function seedDatabase(dbUrl: string, fixtures: Fixtures) {
   const client = new Client({ connectionString: dbUrl });
   await client.connect();
   try {
@@ -39,19 +64,19 @@ async function seedDatabase(dbUrl, fixtures) {
         passwordHash,
         fixtures.admin.isAdmin,
         fixtures.admin.mustChangePassword,
-      ]
+      ],
     );
 
     await client.query(
       "INSERT INTO projects (id, slug, name) VALUES ($1, $2, $3)",
-      [fixtures.project.id, fixtures.project.slug, fixtures.project.name]
+      [fixtures.project.id, fixtures.project.slug, fixtures.project.name],
     );
   } finally {
     await client.end();
   }
 }
 
-async function startServer(env) {
+async function startServer(env: NodeJS.ProcessEnv) {
   const server = spawn("cargo", ["run", "--quiet"], {
     cwd: ROOT_DIR,
     env,
@@ -71,7 +96,9 @@ async function startServer(env) {
       return;
     }
     server.kill("SIGTERM");
-    const timeout = new Promise((resolve) => setTimeout(resolve, 5_000, "timeout"));
+    const timeout = new Promise((resolve) =>
+      setTimeout(resolve, 5_000, "timeout"),
+    );
     const result = await Promise.race([exitPromise, timeout]);
     if (result === "timeout") {
       server.kill("SIGKILL");
@@ -81,7 +108,7 @@ async function startServer(env) {
   return { server, kill };
 }
 
-async function startTestEnvironment() {
+export async function startTestEnvironment(): Promise<TestEnvironment> {
   const container = await new PostgreSqlContainer("postgres:16-alpine")
     .withDatabase("enigma")
     .withUsername("enigma")
@@ -93,7 +120,7 @@ async function startTestEnvironment() {
   const baseUrl = `http://127.0.0.1:${port}`;
   const kekBytes = crypto.randomBytes(32).toString("base64");
 
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     DATABASE_URL: dbUrl,
     HTTP_BIND: `127.0.0.1:${port}`,
@@ -102,7 +129,7 @@ async function startTestEnvironment() {
     KEK_CURRENT_B64: kekBytes,
   };
 
-  const fixtures = {
+  const fixtures: Fixtures = {
     admin: {
       id: crypto.randomUUID(),
       email: "admin@example.com",
@@ -133,7 +160,3 @@ async function startTestEnvironment() {
     teardown,
   };
 }
-
-module.exports = {
-  startTestEnvironment,
-};
