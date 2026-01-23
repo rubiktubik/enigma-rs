@@ -125,7 +125,7 @@ pub async fn load_secret_latest(
     let row = sqlx::query(
         "SELECT s.id as secret_id, s.latest_version, sv.ciphertext, sv.nonce, sv.enc_dek, \
              sv.dek_nonce, sv.kek_id, \
-             to_char(sv.created_at at time zone 'utc', $6) as created_at \
+             to_char(sv.created_at at time zone 'utc', $5) as created_at \
          FROM secrets s \
          JOIN secret_versions sv ON sv.secret_id = s.id AND sv.version = s.latest_version \
          WHERE s.project_id = $1 AND s.env = $2 AND s.path = $3 AND s.key = $4 AND s.deleted_at IS NULL",
