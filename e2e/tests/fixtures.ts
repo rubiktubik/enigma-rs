@@ -1,13 +1,14 @@
 import { test as base, expect } from "@playwright/test";
 import { startTestEnvironment, type TestEnvironment } from "../utils/testEnv";
 
-type Fixtures = {
+type WorkerFixtures = {
   testEnv: TestEnvironment;
 };
 
-const test = base.extend<Fixtures>({
+const test = base.extend<{}, WorkerFixtures>({
   testEnv: [
-    async ({}, use) => {
+    async ({ browserName }, use) => {
+      void browserName;
       const env = await startTestEnvironment();
       try {
         await use(env);
