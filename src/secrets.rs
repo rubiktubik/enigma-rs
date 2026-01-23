@@ -5,35 +5,21 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
-use std::str::FromStr;
+use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    app::AppState,
+use enigma_core::{
+    access::{ensure_write_role, require_project_role},
     auth::SessionUser,
-    crypto::{self, EncryptedSecret, SecretAad},
+    crypto::{self, SecretAad},
     error::AppError,
-    rbac::Role,
+    secrets::{self as core_secrets, CreateSecretRequest, SecretRest, UpdateSecretRequest},
+    state::AppState,
 };
-
-const ALGO_NAME: &str = "chacha20poly1305";
 
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     pub path: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CreateSecretRequest {
-    pub path: String,
-    pub key: String,
-    pub value: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateSecretRequest {
-    pub value: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -109,7 +95,7 @@ pub async fn create_secret(
     Path((project, env)): Path<(String, String)>,
     Json(payload): Json<CreateSecretRequest>,
 ) -> Result<Response, AppError> {
-    validate_create(&payload)?;
+    core_secrets::validate_create(&payload)?;
     let (project_id, role) = require_project_role(&state.pool, &project, user_id).await?;
     ensure_write_role(role)?;
 
@@ -161,7 +147,7 @@ pub async fn create_secret(
     let encrypted = crypto::encrypt(payload.value.as_bytes(), &aad, &state.keks)
         .map_err(|_| AppError::internal("failed to encrypt secret"))?;
 
-    insert_version(&mut tx, secret_id, 1, user_id, &encrypted).await?;
+    core_secrets::insert_version(&mut tx, secret_id, 1, user_id, &encrypted).await?;
     tx.commit()
         .await
         .map_err(|_| AppError::internal("failed to commit secret"))?;
@@ -174,7 +160,7 @@ pub async fn get_secret(
     SessionUser { user_id }: SessionUser,
     Path((project, env, rest)): Path<(String, String, String)>,
 ) -> Result<Response, AppError> {
-    match parse_secret_rest(&rest)? {
+    match core_secrets::parse_secret_rest(&rest)? {
         SecretRest::Secret { path, key } => {
             get_secret_value(&state, user_id, &project, &env, &path, &key).await
         }
@@ -193,7 +179,7 @@ pub async fn update_secret(
     Path((project, env, rest)): Path<(String, String, String)>,
     Json(payload): Json<UpdateSecretRequest>,
 ) -> Result<Response, AppError> {
-    let SecretRest::Secret { path, key } = parse_secret_rest(&rest)? else {
+    let SecretRest::Secret { path, key } = core_secrets::parse_secret_rest(&rest)? else {
         return Err(AppError::bad_request("invalid secret path"));
     };
     update_secret_value(&state, user_id, &project, &env, &path, &key, payload).await
@@ -204,117 +190,10 @@ pub async fn delete_secret(
     SessionUser { user_id }: SessionUser,
     Path((project, env, rest)): Path<(String, String, String)>,
 ) -> Result<Response, AppError> {
-    let SecretRest::Secret { path, key } = parse_secret_rest(&rest)? else {
+    let SecretRest::Secret { path, key } = core_secrets::parse_secret_rest(&rest)? else {
         return Err(AppError::bad_request("invalid secret path"));
     };
     delete_secret_value(&state, user_id, &project, &env, &path, &key).await
-}
-
-fn validate_create(payload: &CreateSecretRequest) -> Result<(), AppError> {
-    if payload.path.trim().is_empty() || payload.key.trim().is_empty() {
-        return Err(AppError::unprocessable("path and key are required"));
-    }
-    if payload.value.is_empty() {
-        return Err(AppError::unprocessable("value is required"));
-    }
-    Ok(())
-}
-
-fn validate_update(payload: &UpdateSecretRequest) -> Result<(), AppError> {
-    if payload.value.is_empty() {
-        return Err(AppError::unprocessable("value is required"));
-    }
-    Ok(())
-}
-
-fn ensure_write_role(role: Role) -> Result<(), AppError> {
-    match role {
-        Role::Owner | Role::Maintainer => Ok(()),
-        _ => Err(AppError::forbidden("insufficient role")),
-    }
-}
-
-async fn require_project_role(
-    pool: &PgPool,
-    project_slug: &str,
-    user_id: Uuid,
-) -> Result<(Uuid, Role), AppError> {
-    let row = sqlx::query(
-        "SELECT p.id as project_id, pm.role \
-         FROM projects p \
-         JOIN project_members pm ON pm.project_id = p.id \
-         WHERE p.slug = $1 AND pm.user_id = $2",
-    )
-    .bind(project_slug)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to load project membership"))?;
-
-    let row = row.ok_or_else(|| AppError::not_found("project not found"))?;
-    let project_id: Uuid = row
-        .try_get("project_id")
-        .map_err(|_| AppError::internal("failed to read project id"))?;
-    let role_str: String = row
-        .try_get("role")
-        .map_err(|_| AppError::internal("failed to read role"))?;
-    let role = Role::from_str(&role_str).map_err(|_| AppError::internal("invalid role"))?;
-
-    Ok((project_id, role))
-}
-
-enum SecretRest {
-    Secret {
-        path: String,
-        key: String,
-    },
-    Versions {
-        path: String,
-        key: String,
-    },
-    Version {
-        path: String,
-        key: String,
-        version: i32,
-    },
-}
-
-fn parse_secret_rest(rest: &str) -> Result<SecretRest, AppError> {
-    let mut segments = rest
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect::<Vec<_>>();
-    if segments.len() < 2 {
-        return Err(AppError::bad_request("path must include key"));
-    }
-
-    if segments.last() == Some(&"versions") {
-        segments.pop();
-        let (path, key) = split_path_key(&segments)?;
-        return Ok(SecretRest::Versions { path, key });
-    }
-
-    if segments.len() >= 3 && segments.get(segments.len() - 2) == Some(&"versions") {
-        let version_str = segments.pop().unwrap();
-        segments.pop();
-        let version: i32 = version_str
-            .parse()
-            .map_err(|_| AppError::bad_request("invalid version"))?;
-        let (path, key) = split_path_key(&segments)?;
-        return Ok(SecretRest::Version { path, key, version });
-    }
-
-    let (path, key) = split_path_key(&segments)?;
-    Ok(SecretRest::Secret { path, key })
-}
-
-fn split_path_key(segments: &[&str]) -> Result<(String, String), AppError> {
-    if segments.len() < 2 {
-        return Err(AppError::bad_request("path must include key"));
-    }
-    let key = segments[segments.len() - 1].to_string();
-    let path = segments[..segments.len() - 1].join("/");
-    Ok((path, key))
 }
 
 async fn get_secret_value(
@@ -350,7 +229,7 @@ async fn get_secret_value(
         .try_get("latest_version")
         .map_err(|_| AppError::internal("failed to read version"))?;
 
-    let payload = encrypted_from_row(&row)?;
+    let payload = core_secrets::encrypted_from_row(&row)?;
     let secret_id_str = secret_id.to_string();
     let aad = SecretAad {
         project_slug: project,
@@ -456,7 +335,7 @@ async fn get_secret_version_value(
     let secret_id: Uuid = row
         .try_get("secret_id")
         .map_err(|_| AppError::internal("failed to read secret id"))?;
-    let payload = encrypted_from_row(&row)?;
+    let payload = core_secrets::encrypted_from_row(&row)?;
     let secret_id_str = secret_id.to_string();
     let aad = SecretAad {
         project_slug: project,
@@ -492,7 +371,7 @@ async fn update_secret_value(
     key: &str,
     payload: UpdateSecretRequest,
 ) -> Result<Response, AppError> {
-    validate_update(&payload)?;
+    core_secrets::validate_update(&payload)?;
     let (project_id, role) = require_project_role(&state.pool, project, user_id).await?;
     ensure_write_role(role)?;
 
@@ -534,7 +413,7 @@ async fn update_secret_value(
     };
     let encrypted = crypto::encrypt(payload.value.as_bytes(), &aad, &state.keks)
         .map_err(|_| AppError::internal("failed to encrypt secret"))?;
-    insert_version(&mut tx, secret_id, next_version, user_id, &encrypted).await?;
+    core_secrets::insert_version(&mut tx, secret_id, next_version, user_id, &encrypted).await?;
 
     sqlx::query("UPDATE secrets SET latest_version = $1, updated_at = now() WHERE id = $2")
         .bind(next_version)
@@ -580,75 +459,13 @@ async fn delete_secret_value(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-fn encrypted_from_row(row: &sqlx::postgres::PgRow) -> Result<EncryptedSecret, AppError> {
-    let ciphertext: Vec<u8> = row
-        .try_get("ciphertext")
-        .map_err(|_| AppError::internal("failed to read ciphertext"))?;
-    let nonce: Vec<u8> = row
-        .try_get("nonce")
-        .map_err(|_| AppError::internal("failed to read nonce"))?;
-    let enc_dek: Vec<u8> = row
-        .try_get("enc_dek")
-        .map_err(|_| AppError::internal("failed to read enc_dek"))?;
-    let dek_nonce: Vec<u8> = row
-        .try_get("dek_nonce")
-        .map_err(|_| AppError::internal("failed to read dek nonce"))?;
-    let kek_id: String = row
-        .try_get("kek_id")
-        .map_err(|_| AppError::internal("failed to read kek id"))?;
-
-    Ok(EncryptedSecret {
-        ciphertext,
-        nonce: bytes_to_nonce(nonce)?,
-        enc_dek,
-        enc_dek_nonce: bytes_to_nonce(dek_nonce)?,
-        kek_id,
-    })
-}
-
-fn bytes_to_nonce(bytes: Vec<u8>) -> Result<[u8; 12], AppError> {
-    if bytes.len() != 12 {
-        return Err(AppError::internal("invalid nonce length"));
-    }
-    let mut out = [0u8; 12];
-    out.copy_from_slice(&bytes);
-    Ok(out)
-}
-
-async fn insert_version(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    secret_id: Uuid,
-    version: i32,
-    created_by: Uuid,
-    encrypted: &EncryptedSecret,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO secret_versions \
-         (secret_id, version, ciphertext, nonce, enc_dek, dek_nonce, algo, kek_id, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
-    .bind(secret_id)
-    .bind(version)
-    .bind(&encrypted.ciphertext)
-    .bind(&encrypted.nonce[..])
-    .bind(&encrypted.enc_dek)
-    .bind(&encrypted.enc_dek_nonce[..])
-    .bind(ALGO_NAME)
-    .bind(&encrypted.kek_id)
-    .bind(created_by)
-    .execute(&mut **tx)
-    .await
-    .map_err(|_| AppError::internal("failed to insert secret version"))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn validate_create_requires_fields() {
-        let err = validate_create(&CreateSecretRequest {
+        let err = core_secrets::validate_create(&CreateSecretRequest {
             path: "".to_string(),
             key: "".to_string(),
             value: "".to_string(),
@@ -662,7 +479,7 @@ mod tests {
 
     #[test]
     fn validate_update_requires_value() {
-        let err = validate_update(&UpdateSecretRequest {
+        let err = core_secrets::validate_update(&UpdateSecretRequest {
             value: "".to_string(),
         })
         .unwrap_err();
@@ -675,7 +492,7 @@ mod tests {
     #[test]
     fn parse_secret_rest_versions() {
         let rest = "apps/payment/DATABASE_URL/versions";
-        let parsed = parse_secret_rest(rest).unwrap();
+        let parsed = core_secrets::parse_secret_rest(rest).unwrap();
         match parsed {
             SecretRest::Versions { path, key } => {
                 assert_eq!(path, "apps/payment");

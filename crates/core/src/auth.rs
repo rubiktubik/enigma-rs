@@ -14,7 +14,7 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{app::AppState, error::AppError};
+use crate::{error::AppError, state::AppState};
 
 pub const SESSION_COOKIE: &str = "sid";
 const SESSION_TTL_DAYS: i64 = 7;

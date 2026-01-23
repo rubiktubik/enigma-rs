@@ -1,29 +1,20 @@
-use std::{collections::HashSet, str::FromStr};
-
 use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
     Json,
 };
-use base64::Engine;
-use rand::RngCore;
-use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use serde::Serialize;
+use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    auth::{hash_password, SessionUser},
+use enigma_core::{
+    access::{ensure_owner_or_maintainer, require_project_role},
+    api_keys::{generate_api_token, validate_create_request, ApiKeyCreateRequest},
+    auth::SessionUser,
     error::AppError,
-    rbac::{Role, SCOPE_ESO_READ, SCOPE_SECRETS_ADMIN, SCOPE_SECRETS_READ, SCOPE_SECRETS_WRITE},
+    state::AppState,
 };
-
-#[derive(Debug, Deserialize)]
-pub struct ApiKeyCreateRequest {
-    pub name: String,
-    pub scopes: Vec<String>,
-    pub expires_at: Option<String>,
-}
 
 #[derive(Debug, Serialize)]
 pub struct ApiKeyCreateResponse {
@@ -45,7 +36,7 @@ pub struct ApiKeyListItem {
 }
 
 pub async fn create_api_key(
-    State(state): State<crate::app::AppState>,
+    State(state): State<AppState>,
     SessionUser { user_id }: SessionUser,
     Path(project): Path<String>,
     Json(payload): Json<ApiKeyCreateRequest>,
@@ -84,7 +75,7 @@ pub async fn create_api_key(
 }
 
 pub async fn list_api_keys(
-    State(state): State<crate::app::AppState>,
+    State(state): State<AppState>,
     SessionUser { user_id }: SessionUser,
     Path(project): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -118,7 +109,7 @@ pub async fn list_api_keys(
 }
 
 pub async fn delete_api_key(
-    State(state): State<crate::app::AppState>,
+    State(state): State<AppState>,
     SessionUser { user_id }: SessionUser,
     Path((project, key_id)): Path<(String, Uuid)>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -139,78 +130,6 @@ pub async fn delete_api_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn validate_create_request(payload: &ApiKeyCreateRequest) -> Result<(), AppError> {
-    if payload.name.trim().is_empty() {
-        return Err(AppError::unprocessable("name is required"));
-    }
-    if payload.scopes.is_empty() {
-        return Err(AppError::unprocessable("scopes must not be empty"));
-    }
-
-    let allowed = [
-        SCOPE_SECRETS_READ,
-        SCOPE_SECRETS_WRITE,
-        SCOPE_SECRETS_ADMIN,
-        SCOPE_ESO_READ,
-    ];
-    let mut seen = HashSet::new();
-    for scope in &payload.scopes {
-        if !allowed.contains(&scope.as_str()) {
-            return Err(AppError::unprocessable(format!("invalid scope: {scope}")));
-        }
-        if !seen.insert(scope) {
-            return Err(AppError::unprocessable(format!("duplicate scope: {scope}")));
-        }
-    }
-    Ok(())
-}
-
-fn ensure_owner_or_maintainer(role: Role) -> Result<(), AppError> {
-    match role {
-        Role::Owner | Role::Maintainer => Ok(()),
-        _ => Err(AppError::forbidden("insufficient role")),
-    }
-}
-
-async fn require_project_role(
-    pool: &PgPool,
-    project_slug: &str,
-    user_id: Uuid,
-) -> Result<(Uuid, Role), AppError> {
-    let row = sqlx::query(
-        "SELECT p.id as project_id, pm.role \
-         FROM projects p \
-         JOIN project_members pm ON pm.project_id = p.id \
-         WHERE p.slug = $1 AND pm.user_id = $2",
-    )
-    .bind(project_slug)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to load project membership"))?;
-
-    let row = row.ok_or_else(|| AppError::not_found("project not found"))?;
-    let project_id: Uuid = row
-        .try_get("project_id")
-        .map_err(|_| AppError::internal("failed to read project id"))?;
-    let role_str: String = row
-        .try_get("role")
-        .map_err(|_| AppError::internal("failed to read role"))?;
-    let role = Role::from_str(&role_str).map_err(|_| AppError::internal("invalid role"))?;
-
-    Ok((project_id, role))
-}
-
-fn generate_api_token() -> Result<(Uuid, String, String), AppError> {
-    let id = Uuid::new_v4();
-    let mut secret_bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut secret_bytes);
-    let secret = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret_bytes);
-    let token = format!("{id}.{secret}");
-    let hash = hash_password(&secret)?;
-    Ok((id, token, hash))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +137,7 @@ mod tests {
     use base64::Engine;
     use tower::ServiceExt;
     use axum::http::StatusCode;
+    use enigma_core::{crypto::KekStore, rbac::SCOPE_SECRETS_READ, state::AppState};
 
     #[test]
     fn generate_api_token_parses_with_uuid_prefix() {
@@ -257,13 +177,13 @@ mod tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/test")
             .expect("pool");
-        let keks = crate::crypto::KekStore::from_parts(
+        let keks = KekStore::from_parts(
             "k1".to_string(),
             base64::engine::general_purpose::STANDARD.encode(vec![7u8; 32]),
             vec![],
         )
         .unwrap();
-        let app = crate::app::build_router(crate::app::AppState { pool, keks });
+        let app = crate::app::build_router(AppState { pool, keks });
 
         let payload = serde_json::json!({
             "name": "key",

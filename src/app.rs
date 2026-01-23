@@ -14,15 +14,11 @@ use tower_http::{
 };
 use tracing::warn;
 
-use crate::{api_keys, auth, error::AppError, eso, secrets, ui};
+use enigma_core::{auth, error::AppError, state::AppState};
+
+use crate::{api_keys, eso, secrets};
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
-
-#[derive(Clone)]
-pub struct AppState {
-    pub pool: PgPool,
-    pub keks: crate::crypto::KekStore,
-}
 
 #[derive(Debug, Clone)]
 struct RequestId(String);
@@ -75,7 +71,7 @@ pub fn build_router(state: AppState) -> Router {
                 .put(secrets::update_secret)
                 .delete(secrets::delete_secret),
         )
-        .merge(ui::router())
+        .merge(enigma_ui::router())
         .with_state(state)
         .layer(
             TraceLayer::new_for_http().make_span_with(|req: &Request<_>| {
@@ -134,9 +130,9 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    fn test_keks() -> crate::crypto::KekStore {
+    fn test_keks() -> enigma_core::crypto::KekStore {
         let key = base64::engine::general_purpose::STANDARD.encode(vec![7u8; 32]);
-        crate::crypto::KekStore::from_parts("k1".to_string(), key, vec![]).unwrap()
+        enigma_core::crypto::KekStore::from_parts("k1".to_string(), key, vec![]).unwrap()
     }
 
     #[tokio::test]

@@ -8,7 +8,7 @@ use axum::{
     response::Response,
 };
 
-use crate::{app::AppState, auth::ApiKeyAuth, error::AppError};
+use crate::{auth::ApiKeyAuth, error::AppError, state::AppState};
 
 pub const SCOPE_SECRETS_READ: &str = "secrets:read";
 pub const SCOPE_SECRETS_WRITE: &str = "secrets:write";

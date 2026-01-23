@@ -1,5 +1,6 @@
-use std::{collections::HashSet, str::FromStr};
+use std::str::FromStr;
 
+use askama::Template;
 use axum::{
     Form, Router,
     extract::{Path, Query, State},
@@ -8,22 +9,26 @@ use axum::{
 };
 use axum_extra::extract::CookieJar;
 use base64::Engine;
+use datastar::axum::ReadSignals;
 use rand::RngCore;
 use serde::Deserialize;
+use serde_json::Value;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{
-    app::AppState,
+use enigma_core::{
+    access::{ensure_owner_or_maintainer, ensure_write_role, require_project_role},
+    api_keys::{generate_api_token, validate_scopes},
     auth::{self, SESSION_COOKIE},
     crypto::{self, SecretAad},
     error::AppError,
     rbac::{Role, SCOPE_ESO_READ, SCOPE_SECRETS_ADMIN, SCOPE_SECRETS_READ, SCOPE_SECRETS_WRITE},
+    secrets::{self as core_secrets, SecretRest},
+    state::AppState,
 };
 
 const CSRF_COOKIE: &str = "csrf";
 const DATE_FORMAT: &str = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
-const ALGO_NAME: &str = "chacha20poly1305";
 
 #[derive(Debug, Deserialize)]
 pub struct LoginForm {
@@ -36,6 +41,33 @@ pub struct LoginForm {
 pub struct ProjectQuery {
     notice: Option<String>,
     error: Option<String>,
+}
+
+#[derive(Template)]
+#[template(
+    source = r#"<section class="auth-card">
+            <div class="auth-header">
+                <p class="eyebrow">Enigma Secret Server</p>
+                <h1>Sign in</h1>
+                <p class="subtle">Manage secrets across environments with Datastar-enhanced workflows.</p>
+            </div>
+            <form method="post" action="/ui/login" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <label>
+                    <span>Email</span>
+                    <input name="email" type="email" placeholder="you@company.com" required>
+                </label>
+                <label>
+                    <span>Password</span>
+                    <input name="password" type="password" placeholder="••••••••" required>
+                </label>
+                <button class="btn primary" type="submit">Continue</button>
+            </form>
+        </section>"#,
+    ext = "html"
+)]
+struct LoginCardTemplate<'a> {
+    csrf: &'a str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -152,17 +184,13 @@ struct PageContext {
     active_project: Option<ProjectSummary>,
 }
 
-#[derive(Debug)]
-enum SecretRest {
-    Secret { path: String, key: String },
-    Versions { path: String, key: String },
-    Version { path: String, key: String, version: i32 },
-}
-
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", axum::routing::get(index))
-        .route("/ui/login", axum::routing::get(login_page).post(login_submit))
+        .route(
+            "/ui/login",
+            axum::routing::get(login_page).post(login_submit),
+        )
         .route("/ui/logout", axum::routing::post(logout_submit))
         .route("/ui/projects", axum::routing::get(projects_page))
         .route(
@@ -212,35 +240,14 @@ async fn login_page(jar: CookieJar, Query(query): Query<ProjectQuery>) -> impl I
     let notice = query.notice.as_deref();
     let error = query.error.as_deref();
 
-    let body = format!(
-        r#"<section class="auth-card">
-            <div class="auth-header">
-                <p class="eyebrow">Enigma Secret Server</p>
-                <h1>Sign in</h1>
-                <p class="subtle">Manage secrets across environments with Datastar-enhanced workflows.</p>
-            </div>
-            <form method="post" action="/ui/login" class="form-grid">
-                <input type="hidden" name="csrf_token" value="{csrf}">
-                <label>
-                    <span>Email</span>
-                    <input name="email" type="email" placeholder="you@company.com" required>
-                </label>
-                <label>
-                    <span>Password</span>
-                    <input name="password" type="password" placeholder="••••••••" required>
-                </label>
-                <button class="btn primary" type="submit">Continue</button>
-            </form>
-        </section>"#
-    );
+    let body = match (LoginCardTemplate { csrf: &csrf }).render() {
+        Ok(body) => body,
+        Err(_) => {
+            return ui_error_response(AppError::internal("failed to render login page"), None);
+        }
+    };
 
-    let content = render_page(
-        "Login",
-        None,
-        &body,
-        notice,
-        error,
-    );
+    let content = render_page("Login", None, &body, notice, error);
     (jar, Html(content)).into_response()
 }
 
@@ -253,13 +260,14 @@ async fn login_submit(
         return ui_error_response(err, None);
     }
 
-    let user_id = match auth::authenticate_user(&state.pool, &payload.email, &payload.password).await {
-        Ok(user_id) => user_id,
-        Err(_) => {
-            let redirect = "/ui/login?error=Invalid%20credentials";
-            return Redirect::to(redirect).into_response();
-        }
-    };
+    let user_id =
+        match auth::authenticate_user(&state.pool, &payload.email, &payload.password).await {
+            Ok(user_id) => user_id,
+            Err(_) => {
+                let redirect = "/ui/login?error=Invalid%20credentials";
+                return Redirect::to(redirect).into_response();
+            }
+        };
 
     let cookie = match auth::issue_session_cookie(&state.pool, user_id).await {
         Ok(cookie) => cookie,
@@ -299,7 +307,10 @@ async fn projects_page(
 
     let mut cards = String::new();
     for (idx, project) in ctx.projects.iter().enumerate() {
-        let env = default_envs().get(0).cloned().unwrap_or_else(|| "dev".to_string());
+        let env = core_secrets::default_envs()
+            .get(0)
+            .cloned()
+            .unwrap_or_else(|| "dev".to_string());
         let url = format!(
             "/ui/projects/{}/envs/{}/secrets",
             escape_html(&project.slug),
@@ -334,7 +345,13 @@ async fn projects_page(
         </section>"#,
     );
 
-    let content = render_page("Projects", Some((&ctx, &csrf)), &body, query.notice.as_deref(), query.error.as_deref());
+    let content = render_page(
+        "Projects",
+        Some((&ctx, &csrf)),
+        &body,
+        query.notice.as_deref(),
+        query.error.as_deref(),
+    );
     (jar, Html(content)).into_response()
 }
 
@@ -350,7 +367,7 @@ async fn secrets_page(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    if !is_env_allowed(&env) {
+    if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
         return ui_error_response(err, Some(&ctx));
     }
@@ -467,7 +484,7 @@ async fn new_secret_page(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    if !is_env_allowed(&env) {
+    if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
         return ui_error_response(err, Some(&ctx));
     }
@@ -558,31 +575,33 @@ async fn secret_detail_page(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    if !is_env_allowed(&env) {
+    if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
         return ui_error_response(err, Some(&ctx));
     }
 
-    let parsed = match parse_secret_rest(&rest) {
+    let parsed = match core_secrets::parse_secret_rest(&rest) {
         Ok(parsed) => parsed,
         Err(err) => return ui_error_response(err, Some(&ctx)),
     };
 
     let body = match parsed {
         SecretRest::Secret { path, key } => {
-            match render_secret_detail(&state, &ctx, &project, &env, &path, &key, &csrf) .await {
+            match render_secret_detail(&state, &ctx, &project, &env, &path, &key, &csrf).await {
                 Ok(body) => body,
                 Err(err) => return ui_error_response(err, Some(&ctx)),
             }
         }
         SecretRest::Versions { path, key } => {
-            match render_secret_versions(&state, &ctx, &project, &env, &path, &key) .await {
+            match render_secret_versions(&state, &ctx, &project, &env, &path, &key).await {
                 Ok(body) => body,
                 Err(err) => return ui_error_response(err, Some(&ctx)),
             }
         }
         SecretRest::Version { path, key, version } => {
-            match render_secret_version_detail(&state, &ctx, &project, &env, &path, &key, version) .await {
+            match render_secret_version_detail(&state, &ctx, &project, &env, &path, &key, version)
+                .await
+            {
                 Ok(body) => body,
                 Err(err) => return ui_error_response(err, Some(&ctx)),
             }
@@ -614,7 +633,7 @@ async fn secret_action_submit(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    let parsed = match parse_secret_rest(&rest) {
+    let parsed = match core_secrets::parse_secret_rest(&rest) {
         Ok(parsed) => parsed,
         Err(err) => return ui_error_response(err, Some(&ctx)),
     };
@@ -624,16 +643,18 @@ async fn secret_action_submit(
     };
 
     let result = match payload.action.as_str() {
-        "update" => update_secret(
-            &state,
-            ctx.user.id,
-            &project,
-            &env,
-            &path,
-            &key,
-            payload.value,
-        )
-        .await,
+        "update" => {
+            update_secret(
+                &state,
+                ctx.user.id,
+                &project,
+                &env,
+                &path,
+                &key,
+                payload.value,
+            )
+            .await
+        }
         "delete" => delete_secret(&state, ctx.user.id, &project, &env, &path, &key).await,
         _ => Err(AppError::bad_request("invalid action")),
     };
@@ -789,7 +810,14 @@ async fn member_add_submit(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    let result = add_member(&state.pool, ctx.user.id, &project, &payload.email, &payload.role).await;
+    let result = add_member(
+        &state.pool,
+        ctx.user.id,
+        &project,
+        &payload.email,
+        &payload.role,
+    )
+    .await;
     match result {
         Ok(()) => Redirect::to(&format!(
             "/ui/projects/{}/members?notice=Member%20added",
@@ -815,7 +843,8 @@ async fn member_role_submit(
         Err(err) => return ui_login_or_error(err, None),
     };
 
-    let result = update_member_role(&state.pool, ctx.user.id, &project, user_id, &payload.role).await;
+    let result =
+        update_member_role(&state.pool, ctx.user.id, &project, user_id, &payload.role).await;
     match result {
         Ok(()) => Redirect::to(&format!(
             "/ui/projects/{}/members?notice=Member%20updated",
@@ -857,6 +886,7 @@ async fn api_keys_page(
     jar: CookieJar,
     Path(project): Path<String>,
     Query(query): Query<ProjectQuery>,
+    _signals: Option<ReadSignals<Value>>,
 ) -> impl IntoResponse {
     let (jar, csrf) = ensure_csrf_cookie(jar);
     let ctx = match load_page_context(&state.pool, &jar, Some(&project)).await {
@@ -889,8 +919,16 @@ async fn api_keys_page(
             name = escape_html(&key.name),
             scopes = escape_html(&key.scopes.join(", ")),
             created = escape_html(&key.created_at),
-            expires = key.expires_at.as_deref().map(escape_html).unwrap_or_else(|| "—".into()),
-            last_used = key.last_used_at.as_deref().map(escape_html).unwrap_or_else(|| "—".into()),
+            expires = key
+                .expires_at
+                .as_deref()
+                .map(escape_html)
+                .unwrap_or_else(|| "—".into()),
+            last_used = key
+                .last_used_at
+                .as_deref()
+                .map(escape_html)
+                .unwrap_or_else(|| "—".into()),
             project = escape_html(&project),
             key_id = key.id,
             csrf = csrf,
@@ -1047,7 +1085,10 @@ async fn api_key_delete_submit(
 }
 
 fn ensure_csrf_cookie(jar: CookieJar) -> (CookieJar, String) {
-    if let Some(value) = jar.get(CSRF_COOKIE).map(|cookie| cookie.value().to_string()) {
+    if let Some(value) = jar
+        .get(CSRF_COOKIE)
+        .map(|cookie| cookie.value().to_string())
+    {
         return (jar, value);
     }
 
@@ -1166,21 +1207,9 @@ async fn list_projects(pool: &PgPool, user_id: Uuid) -> Result<Vec<ProjectSummar
         .collect()
 }
 
-fn default_envs() -> Vec<String> {
-    let raw = std::env::var("ENVIRONMENTS").unwrap_or_else(|_| "dev,staging,prod".to_string());
-    raw.split(',')
-        .map(|entry| entry.trim().to_string())
-        .filter(|entry| !entry.is_empty())
-        .collect()
-}
-
-fn is_env_allowed(env: &str) -> bool {
-    default_envs().iter().any(|entry| entry == env)
-}
-
 fn env_selector(project: &str, active_env: &str) -> String {
     let mut options = String::new();
-    for env in default_envs() {
+    for env in core_secrets::default_envs() {
         let selected = if env == active_env { "selected" } else { "" };
         let url = format!(
             "/ui/projects/{}/envs/{}/secrets",
@@ -1225,7 +1254,11 @@ async fn list_secrets(
         params.push(path.clone());
     }
     if let Some(key) = filter.key.as_ref().filter(|value| !value.is_empty()) {
-        query.push_str(if params.is_empty() { " AND key ILIKE $3" } else { " AND key ILIKE $4" });
+        query.push_str(if params.is_empty() {
+            " AND key ILIKE $3"
+        } else {
+            " AND key ILIKE $4"
+        });
         params.push(format!("%{}%", key));
     }
 
@@ -1483,7 +1516,7 @@ async fn load_secret_latest(
         .try_get("latest_version")
         .map_err(|_| AppError::internal("failed to read version"))?;
 
-    let payload = encrypted_from_row(&row)?;
+    let payload = core_secrets::encrypted_from_row(&row)?;
     let secret_id_str = secret_id.to_string();
     let aad = SecretAad {
         project_slug: project,
@@ -1540,7 +1573,7 @@ async fn load_secret_version(
     let secret_id: Uuid = row
         .try_get("secret_id")
         .map_err(|_| AppError::internal("failed to read secret id"))?;
-    let payload = encrypted_from_row(&row)?;
+    let payload = core_secrets::encrypted_from_row(&row)?;
     let secret_id_str = secret_id.to_string();
     let aad = SecretAad {
         project_slug: project,
@@ -1677,7 +1710,7 @@ async fn create_secret(
     let encrypted = crypto::encrypt(payload.value.as_bytes(), &aad, &state.keks)
         .map_err(|_| AppError::internal("failed to encrypt secret"))?;
 
-    insert_version(&mut tx, secret_id, 1, user_id, &encrypted).await?;
+    core_secrets::insert_version(&mut tx, secret_id, 1, user_id, &encrypted).await?;
     tx.commit()
         .await
         .map_err(|_| AppError::internal("failed to commit secret"))?;
@@ -1741,7 +1774,7 @@ async fn update_secret(
     };
     let encrypted = crypto::encrypt(value.as_bytes(), &aad, &state.keks)
         .map_err(|_| AppError::internal("failed to encrypt secret"))?;
-    insert_version(&mut tx, secret_id, next_version, user_id, &encrypted).await?;
+    core_secrets::insert_version(&mut tx, secret_id, next_version, user_id, &encrypted).await?;
 
     sqlx::query("UPDATE secrets SET latest_version = $1, updated_at = now() WHERE id = $2")
         .bind(next_version)
@@ -1784,44 +1817,6 @@ async fn delete_secret(
     }
 
     Ok(())
-}
-
-fn parse_secret_rest(rest: &str) -> Result<SecretRest, AppError> {
-    let mut segments = rest
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect::<Vec<_>>();
-    if segments.len() < 2 {
-        return Err(AppError::bad_request("path must include key"));
-    }
-
-    if segments.last() == Some(&"versions") {
-        segments.pop();
-        let (path, key) = split_path_key(&segments)?;
-        return Ok(SecretRest::Versions { path, key });
-    }
-
-    if segments.len() >= 3 && segments.get(segments.len() - 2) == Some(&"versions") {
-        let version_str = segments.pop().unwrap();
-        segments.pop();
-        let version: i32 = version_str
-            .parse()
-            .map_err(|_| AppError::bad_request("invalid version"))?;
-        let (path, key) = split_path_key(&segments)?;
-        return Ok(SecretRest::Version { path, key, version });
-    }
-
-    let (path, key) = split_path_key(&segments)?;
-    Ok(SecretRest::Secret { path, key })
-}
-
-fn split_path_key(segments: &[&str]) -> Result<(String, String), AppError> {
-    if segments.len() < 2 {
-        return Err(AppError::bad_request("path must include key"));
-    }
-    let key = segments[segments.len() - 1].to_string();
-    let path = segments[..segments.len() - 1].join("/");
-    Ok((path, key))
 }
 
 async fn list_members(
@@ -1908,15 +1903,14 @@ async fn update_member_role(
 
     let role = Role::from_str(role).map_err(|_| AppError::unprocessable("invalid role"))?;
 
-    let result = sqlx::query(
-        "UPDATE project_members SET role = $1 WHERE project_id = $2 AND user_id = $3",
-    )
-    .bind(role.as_str())
-    .bind(project_id)
-    .bind(user_id)
-    .execute(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to update member"))?;
+    let result =
+        sqlx::query("UPDATE project_members SET role = $1 WHERE project_id = $2 AND user_id = $3")
+            .bind(role.as_str())
+            .bind(project_id)
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .map_err(|_| AppError::internal("failed to update member"))?;
 
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("member not found"));
@@ -2041,150 +2035,16 @@ async fn delete_api_key(
     Ok(())
 }
 
-fn validate_scopes(scopes: &[String]) -> Result<(), AppError> {
-    if scopes.is_empty() {
-        return Err(AppError::unprocessable("scopes must not be empty"));
-    }
-    let allowed = [
-        SCOPE_SECRETS_READ,
-        SCOPE_SECRETS_WRITE,
-        SCOPE_SECRETS_ADMIN,
-        SCOPE_ESO_READ,
-    ];
-    let mut seen = HashSet::new();
-    for scope in scopes {
-        if !allowed.contains(&scope.as_str()) {
-            return Err(AppError::unprocessable(format!("invalid scope: {scope}")));
-        }
-        if !seen.insert(scope) {
-            return Err(AppError::unprocessable(format!("duplicate scope: {scope}")));
-        }
-    }
-    Ok(())
-}
-
-fn generate_api_token() -> Result<(Uuid, String, String), AppError> {
-    let id = Uuid::new_v4();
-    let mut secret_bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut secret_bytes);
-    let secret = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret_bytes);
-    let token = format!("{id}.{secret}");
-    let hash = auth::hash_password(&secret)?;
-    Ok((id, token, hash))
-}
-
-fn ensure_owner_or_maintainer(role: Role) -> Result<(), AppError> {
-    match role {
-        Role::Owner | Role::Maintainer => Ok(()),
-        _ => Err(AppError::forbidden("insufficient role")),
-    }
-}
-
-fn ensure_write_role(role: Role) -> Result<(), AppError> {
-    match role {
-        Role::Owner | Role::Maintainer => Ok(()),
-        _ => Err(AppError::forbidden("insufficient role")),
-    }
-}
-
-async fn require_project_role(
-    pool: &PgPool,
-    project_slug: &str,
-    user_id: Uuid,
-) -> Result<(Uuid, Role), AppError> {
-    let row = sqlx::query(
-        "SELECT p.id as project_id, pm.role \
-         FROM projects p \
-         JOIN project_members pm ON pm.project_id = p.id \
-         WHERE p.slug = $1 AND pm.user_id = $2",
-    )
-    .bind(project_slug)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to load project membership"))?;
-
-    let row = row.ok_or_else(|| AppError::not_found("project not found"))?;
-    let project_id: Uuid = row
-        .try_get("project_id")
-        .map_err(|_| AppError::internal("failed to read project id"))?;
-    let role_str: String = row
-        .try_get("role")
-        .map_err(|_| AppError::internal("failed to read role"))?;
-    let role = Role::from_str(&role_str).map_err(|_| AppError::internal("invalid role"))?;
-
-    Ok((project_id, role))
-}
-
-fn encrypted_from_row(row: &sqlx::postgres::PgRow) -> Result<crypto::EncryptedSecret, AppError> {
-    let ciphertext: Vec<u8> = row
-        .try_get("ciphertext")
-        .map_err(|_| AppError::internal("failed to read ciphertext"))?;
-    let nonce: Vec<u8> = row
-        .try_get("nonce")
-        .map_err(|_| AppError::internal("failed to read nonce"))?;
-    let enc_dek: Vec<u8> = row
-        .try_get("enc_dek")
-        .map_err(|_| AppError::internal("failed to read enc_dek"))?;
-    let dek_nonce: Vec<u8> = row
-        .try_get("dek_nonce")
-        .map_err(|_| AppError::internal("failed to read dek nonce"))?;
-    let kek_id: String = row
-        .try_get("kek_id")
-        .map_err(|_| AppError::internal("failed to read kek id"))?;
-
-    Ok(crypto::EncryptedSecret {
-        ciphertext,
-        nonce: bytes_to_nonce(nonce)?,
-        enc_dek,
-        enc_dek_nonce: bytes_to_nonce(dek_nonce)?,
-        kek_id,
-    })
-}
-
-fn bytes_to_nonce(bytes: Vec<u8>) -> Result<[u8; 12], AppError> {
-    if bytes.len() != 12 {
-        return Err(AppError::internal("invalid nonce length"));
-    }
-    let mut out = [0u8; 12];
-    out.copy_from_slice(&bytes);
-    Ok(out)
-}
-
-async fn insert_version(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    secret_id: Uuid,
-    version: i32,
-    created_by: Uuid,
-    encrypted: &crypto::EncryptedSecret,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO secret_versions \
-         (secret_id, version, ciphertext, nonce, enc_dek, dek_nonce, algo, kek_id, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
-    .bind(secret_id)
-    .bind(version)
-    .bind(&encrypted.ciphertext)
-    .bind(&encrypted.nonce[..])
-    .bind(&encrypted.enc_dek)
-    .bind(&encrypted.enc_dek_nonce[..])
-    .bind(ALGO_NAME)
-    .bind(&encrypted.kek_id)
-    .bind(created_by)
-    .execute(&mut **tx)
-    .await
-    .map_err(|_| AppError::internal("failed to insert secret version"))?;
-    Ok(())
-}
-
-
 fn role_select_options(selected: Option<Role>) -> String {
     let options = [Role::Owner, Role::Maintainer, Role::Reader, Role::EsoReader];
     options
         .iter()
         .map(|role| {
-            let selected_attr = if selected == Some(*role) { "selected" } else { "" };
+            let selected_attr = if selected == Some(*role) {
+                "selected"
+            } else {
+                ""
+            };
             format!(
                 r#"<option value="{value}" {selected}>{label}</option>"#,
                 value = role.as_str(),
@@ -2224,10 +2084,16 @@ fn render_page(
     };
 
     let notice_html = notice.map_or(String::new(), |message| {
-        format!(r#"<div class="banner success">{}</div>"#, escape_html(message))
+        format!(
+            r#"<div class="banner success">{}</div>"#,
+            escape_html(message)
+        )
     });
     let error_html = error.map_or(String::new(), |message| {
-        format!(r#"<div class="banner danger">{}</div>"#, escape_html(message))
+        format!(
+            r#"<div class="banner danger">{}</div>"#,
+            escape_html(message)
+        )
     });
 
     let script = r#"
@@ -2393,7 +2259,10 @@ fn render_project_switcher(ctx: &PageContext) -> String {
 
     let mut options = String::new();
     for project in &ctx.projects {
-        let env = default_envs().get(0).cloned().unwrap_or_else(|| "dev".to_string());
+        let env = core_secrets::default_envs()
+            .get(0)
+            .cloned()
+            .unwrap_or_else(|| "dev".to_string());
         let url = format!(
             "/ui/projects/{}/envs/{}/secrets",
             escape_html(&project.slug),
@@ -2428,8 +2297,15 @@ fn render_side_nav(active_project: Option<&ProjectSummary>) -> String {
     let Some(project) = active_project else {
         return String::new();
     };
-    let env = default_envs().get(0).cloned().unwrap_or_else(|| "dev".to_string());
-    let base = format!("/ui/projects/{}/envs/{}/secrets", escape_html(&project.slug), escape_html(&env));
+    let env = core_secrets::default_envs()
+        .get(0)
+        .cloned()
+        .unwrap_or_else(|| "dev".to_string());
+    let base = format!(
+        "/ui/projects/{}/envs/{}/secrets",
+        escape_html(&project.slug),
+        escape_html(&env)
+    );
 
     format!(
         r#"<aside class="sidebar">

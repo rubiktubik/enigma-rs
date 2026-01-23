@@ -1,7 +1,7 @@
+use enigma_core::{crypto::KekStore, state::AppState};
 use enigma_rs::{
-    app::{build_router, create_pool, AppState},
+    app::{build_router, create_pool},
     config::Config,
-    crypto::KekStore,
     startup,
 };
 use tokio::net::TcpListener;

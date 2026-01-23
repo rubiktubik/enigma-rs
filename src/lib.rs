@@ -1,11 +1,6 @@
 pub mod app;
 pub mod api_keys;
-pub mod auth;
 pub mod config;
-pub mod crypto;
-pub mod error;
 pub mod eso;
-pub mod rbac;
 pub mod secrets;
 pub mod startup;
-pub mod ui;

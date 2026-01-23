@@ -1,10 +1,10 @@
 use axum::{extract::{Path, State}, response::IntoResponse};
 
-use crate::{
-    app::AppState,
+use enigma_core::{
     auth::ApiKeyAuth,
     error::AppError,
     rbac::{self, SCOPE_ESO_READ},
+    state::AppState,
 };
 
 pub async fn fetch_external_secret(
@@ -39,6 +39,7 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::http::StatusCode;
     use base64::Engine;
+    use enigma_core::crypto::KekStore;
     use uuid::Uuid;
 
     #[tokio::test]
@@ -46,7 +47,7 @@ mod tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/test")
             .expect("pool");
-        let keks = crate::crypto::KekStore::from_parts(
+        let keks = KekStore::from_parts(
             "k1".to_string(),
             base64::engine::general_purpose::STANDARD.encode(vec![7u8; 32]),
             vec![],

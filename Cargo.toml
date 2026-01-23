@@ -3,6 +3,10 @@ name = "enigma-rs"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = [".", "crates/core", "crates/ui"]
+resolver = "2"
+
 [dependencies]
 argon2 = "0.5"
 axum = "0.8"
@@ -20,6 +24,8 @@ tower-http = { version = "0.6", features = ["request-id", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+enigma-core = { path = "crates/core" }
+enigma-ui = { path = "crates/ui" }
 
 [dev-dependencies]
 http-body-util = "0.1"
