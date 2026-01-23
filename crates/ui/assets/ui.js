@@ -1,5 +1,12 @@
-import { start } from "https://cdn.jsdelivr.net/npm/@datastar/core/+esm";
-start();
+const DATASAR_URL = "https://cdn.jsdelivr.net/npm/@datastar/core/+esm";
+try {
+    const mod = await import(DATASAR_URL);
+    if (typeof mod.start === 'function') {
+        mod.start();
+    }
+} catch (err) {
+    console.warn('Datastar failed to load; continuing without it.', err);
+}
 
 const toggleButtons = document.querySelectorAll('[data-toggle-secret]');
 toggleButtons.forEach((btn) => {
