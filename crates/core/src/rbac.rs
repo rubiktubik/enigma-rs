@@ -17,6 +17,7 @@ pub const SCOPE_ESO_READ: &str = "eso:read";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
+    Admin,
     Owner,
     Maintainer,
     Reader,
@@ -26,6 +27,7 @@ pub enum Role {
 impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
+            Role::Admin => "admin",
             Role::Owner => "owner",
             Role::Maintainer => "maintainer",
             Role::Reader => "reader",
@@ -39,6 +41,7 @@ impl FromStr for Role {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
+            "admin" => Ok(Role::Admin),
             "owner" => Ok(Role::Owner),
             "maintainer" => Ok(Role::Maintainer),
             "reader" => Ok(Role::Reader),
@@ -80,6 +83,9 @@ mod tests {
         let role = Role::from_str("owner").unwrap();
         assert_eq!(role, Role::Owner);
         assert_eq!(role.as_str(), "owner");
+        let role = Role::from_str("admin").unwrap();
+        assert_eq!(role, Role::Admin);
+        assert_eq!(role.as_str(), "admin");
         assert!(Role::from_str("unknown").is_err());
     }
 

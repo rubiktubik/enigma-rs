@@ -81,7 +81,7 @@ pub async fn load_page_context(
     };
 
     let user = db::load_user(pool, user_id).await?;
-    let projects = db::list_projects(pool, user_id).await?;
+    let projects = db::list_projects(pool, user_id, user.is_admin).await?;
     let active = active_project.and_then(|slug| {
         projects
             .iter()
@@ -116,4 +116,12 @@ pub fn ui_login_or_error(err: AppError, ctx: Option<&PageContext>) -> axum::resp
         return Redirect::to("/ui/login").into_response();
     }
     ui_error_response(err, ctx)
+}
+
+pub fn enforce_password_change(ctx: &PageContext) -> Option<Redirect> {
+    if ctx.user.must_change_password {
+        Some(Redirect::to("/ui/onboarding"))
+    } else {
+        None
+    }
 }

@@ -27,6 +27,7 @@ pub enum ActiveNav {
     Secrets,
     Members,
     ApiKeys,
+    Admin,
 }
 
 impl ActiveNav {}
@@ -35,6 +36,7 @@ impl ActiveNav {}
 pub struct LayoutContext {
     pub has_user: bool,
     pub user_email: String,
+    pub is_admin: bool,
     pub has_projects: bool,
     pub projects: Vec<ProjectOptionView>,
     pub has_active_project: bool,
@@ -123,6 +125,17 @@ pub struct ApiKeyRowView {
     pub last_used_at: String,
     pub delete_url: String,
     pub delay: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct AdminUserOptionView {
+    pub email: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct AdminProjectOptionView {
+    pub slug: String,
+    pub name: String,
 }
 
 #[derive(Template)]
@@ -234,6 +247,23 @@ pub struct ApiKeyCreatedTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "onboarding.html")]
+pub struct OnboardingTemplate {
+    pub base: BaseContext,
+    pub csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "admin.html")]
+pub struct AdminTemplate {
+    pub base: BaseContext,
+    pub csrf: String,
+    pub users: Vec<AdminUserOptionView>,
+    pub projects: Vec<AdminProjectOptionView>,
+    pub role_options: Vec<RoleOptionView>,
+}
+
+#[derive(Template)]
 #[template(path = "error.html")]
 pub struct ErrorTemplate {
     pub base: BaseContext,
@@ -297,6 +327,7 @@ fn build_layout(ctx: Option<&PageContext>) -> LayoutContext {
     LayoutContext {
         has_user: true,
         user_email: ctx.user.email.clone(),
+        is_admin: ctx.user.is_admin,
         has_projects: !projects.is_empty(),
         projects,
         has_active_project,

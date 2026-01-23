@@ -6,6 +6,7 @@ use uuid::Uuid;
 use enigma_core::{
     access::{ensure_owner_or_maintainer, ensure_write_role, require_project_role},
     api_keys::{generate_api_token, validate_scopes},
+    auth::hash_password,
     crypto::{self, SecretAad},
     error::AppError,
     rbac::Role,
@@ -21,7 +22,7 @@ use crate::models::{
 const DATE_FORMAT: &str = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
 
 pub async fn load_user(pool: &PgPool, user_id: Uuid) -> Result<UserContext, AppError> {
-    let row = sqlx::query("SELECT email FROM users WHERE id = $1")
+    let row = sqlx::query("SELECT email, is_admin, must_change_password FROM users WHERE id = $1")
         .bind(user_id)
         .fetch_optional(pool)
         .await
@@ -31,11 +32,41 @@ pub async fn load_user(pool: &PgPool, user_id: Uuid) -> Result<UserContext, AppE
     let email: String = row
         .try_get("email")
         .map_err(|_| AppError::internal("failed to read email"))?;
+    let is_admin: bool = row
+        .try_get("is_admin")
+        .map_err(|_| AppError::internal("failed to read admin flag"))?;
+    let must_change_password: bool = row
+        .try_get("must_change_password")
+        .map_err(|_| AppError::internal("failed to read password flag"))?;
 
-    Ok(UserContext { id: user_id, email })
+    Ok(UserContext {
+        id: user_id,
+        email,
+        is_admin,
+        must_change_password,
+    })
 }
 
-pub async fn list_projects(pool: &PgPool, user_id: Uuid) -> Result<Vec<ProjectSummary>, AppError> {
+pub async fn list_projects(
+    pool: &PgPool,
+    user_id: Uuid,
+    is_admin: bool,
+) -> Result<Vec<ProjectSummary>, AppError> {
+    if is_admin {
+        let rows = sqlx::query("SELECT slug, name FROM projects ORDER BY name")
+            .fetch_all(pool)
+            .await
+            .map_err(|_| AppError::internal("failed to load projects"))?;
+        return Ok(rows
+            .into_iter()
+            .map(|row| ProjectSummary {
+                slug: row.get("slug"),
+                name: row.get("name"),
+                role: Role::Admin,
+            })
+            .collect());
+    }
+
     let rows = sqlx::query(
         "SELECT p.slug, p.name, pm.role FROM projects p \
          JOIN project_members pm ON pm.project_id = p.id \
@@ -489,11 +520,14 @@ pub async fn add_member(
     role: &str,
 ) -> Result<(), AppError> {
     let (project_id, actor_role) = require_project_role(pool, project, actor_id).await?;
-    if actor_role != Role::Owner {
+    if actor_role != Role::Owner && actor_role != Role::Admin {
         return Err(AppError::forbidden("only owners can add members"));
     }
 
     let role = Role::from_str(role).map_err(|_| AppError::unprocessable("invalid role"))?;
+    if role == Role::Admin {
+        return Err(AppError::unprocessable("invalid role"));
+    }
 
     let row = sqlx::query("SELECT id FROM users WHERE email = $1")
         .bind(email)
@@ -528,11 +562,14 @@ pub async fn update_member_role(
     role: &str,
 ) -> Result<(), AppError> {
     let (project_id, actor_role) = require_project_role(pool, project, actor_id).await?;
-    if actor_role != Role::Owner {
+    if actor_role != Role::Owner && actor_role != Role::Admin {
         return Err(AppError::forbidden("only owners can update roles"));
     }
 
     let role = Role::from_str(role).map_err(|_| AppError::unprocessable("invalid role"))?;
+    if role == Role::Admin {
+        return Err(AppError::unprocessable("invalid role"));
+    }
 
     let result =
         sqlx::query("UPDATE project_members SET role = $1 WHERE project_id = $2 AND user_id = $3")
@@ -557,7 +594,7 @@ pub async fn remove_member(
     user_id: Uuid,
 ) -> Result<(), AppError> {
     let (project_id, actor_role) = require_project_role(pool, project, actor_id).await?;
-    if actor_role != Role::Owner {
+    if actor_role != Role::Owner && actor_role != Role::Admin {
         return Err(AppError::forbidden("only owners can remove members"));
     }
 
@@ -662,6 +699,154 @@ pub async fn delete_api_key(
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("api key not found"));
     }
+
+    Ok(())
+}
+
+pub async fn update_password(pool: &PgPool, user_id: Uuid, password: &str) -> Result<(), AppError> {
+    let password_hash = hash_password(password)?;
+    let result = sqlx::query(
+        "UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2",
+    )
+    .bind(password_hash)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .map_err(|_| AppError::internal("failed to update password"))?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found("user not found"));
+    }
+
+    Ok(())
+}
+
+pub async fn list_all_users(pool: &PgPool) -> Result<Vec<(Uuid, String)>, AppError> {
+    let rows = sqlx::query("SELECT id, email FROM users ORDER BY email")
+        .fetch_all(pool)
+        .await
+        .map_err(|_| AppError::internal("failed to load users"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.get("id"), row.get("email")))
+        .collect())
+}
+
+pub async fn list_all_projects(pool: &PgPool) -> Result<Vec<(String, String)>, AppError> {
+    let rows = sqlx::query("SELECT slug, name FROM projects ORDER BY name")
+        .fetch_all(pool)
+        .await
+        .map_err(|_| AppError::internal("failed to load projects"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.get("slug"), row.get("name")))
+        .collect())
+}
+
+pub async fn create_user(pool: &PgPool, email: &str, temp_password: &str) -> Result<(), AppError> {
+    if email.trim().is_empty() || temp_password.trim().is_empty() {
+        return Err(AppError::unprocessable("email and password are required"));
+    }
+
+    let password_hash = hash_password(temp_password)?;
+    sqlx::query(
+        "INSERT INTO users (id, email, password_hash, created_at, is_admin, must_change_password) \
+         VALUES (gen_random_uuid(), $1, $2, now(), false, true)",
+    )
+    .bind(email)
+    .bind(password_hash)
+    .execute(pool)
+    .await
+    .map_err(|_| AppError::internal("failed to create user"))?;
+
+    Ok(())
+}
+
+pub async fn create_project(
+    pool: &PgPool,
+    actor_id: Uuid,
+    slug: &str,
+    name: &str,
+) -> Result<(), AppError> {
+    if slug.trim().is_empty() || name.trim().is_empty() {
+        return Err(AppError::unprocessable("slug and name are required"));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| AppError::internal("failed to start transaction"))?;
+
+    let project_id: Uuid = sqlx::query(
+        "INSERT INTO projects (id, slug, name, created_at) \
+         VALUES (gen_random_uuid(), $1, $2, now()) RETURNING id",
+    )
+    .bind(slug)
+    .bind(name)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| AppError::internal("failed to create project"))?
+    .get("id");
+
+    let _ = sqlx::query(
+        "INSERT INTO project_members (project_id, user_id, role) \
+         VALUES ($1, $2, 'owner') ON CONFLICT DO NOTHING",
+    )
+    .bind(project_id)
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| AppError::internal("failed to attach owner"))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| AppError::internal("failed to commit project"))?;
+    Ok(())
+}
+
+pub async fn admin_add_member(
+    pool: &PgPool,
+    project: &str,
+    email: &str,
+    role: &str,
+) -> Result<(), AppError> {
+    let role = Role::from_str(role).map_err(|_| AppError::unprocessable("invalid role"))?;
+    if role == Role::Admin {
+        return Err(AppError::unprocessable("invalid role"));
+    }
+
+    let row = sqlx::query("SELECT id FROM projects WHERE slug = $1")
+        .bind(project)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| AppError::internal("failed to load project"))?;
+    let row = row.ok_or_else(|| AppError::not_found("project not found"))?;
+    let project_id: Uuid = row
+        .try_get("id")
+        .map_err(|_| AppError::internal("failed to read project id"))?;
+
+    let row = sqlx::query("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| AppError::internal("failed to load user"))?;
+    let row = row.ok_or_else(|| AppError::not_found("user not found"))?;
+    let user_id: Uuid = row
+        .try_get("id")
+        .map_err(|_| AppError::internal("failed to read user id"))?;
+
+    sqlx::query(
+        "INSERT INTO project_members (project_id, user_id, role) \
+         VALUES ($1, $2, $3) ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .bind(role.as_str())
+    .execute(pool)
+    .await
+    .map_err(|_| AppError::internal("failed to update membership"))?;
 
     Ok(())
 }

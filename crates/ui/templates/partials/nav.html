@@ -1,9 +1,14 @@
-{% if base.layout.has_active_project %}
+{% if base.layout.has_active_project || base.layout.is_admin %}
 <aside class="sidebar">
+    {% if base.layout.has_active_project %}
     <h3>{{ base.layout.active_project.name }}</h3>
     <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::Secrets) %} active{% endif %}" href="{{ base.layout.active_project.secrets_url }}">Secrets</a>
     <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::Members) %} active{% endif %}" href="{{ base.layout.active_project.members_url }}">Members</a>
     <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::ApiKeys) %} active{% endif %}" href="{{ base.layout.active_project.api_keys_url }}">API Keys</a>
     <div class="hint">Role: {{ base.layout.active_project.role }}</div>
+    {% endif %}
+    {% if base.layout.is_admin %}
+    <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::Admin) %} active{% endif %}" href="/ui/admin">Admin</a>
+    {% endif %}
 </aside>
 {% endif %}

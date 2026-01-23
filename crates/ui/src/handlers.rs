@@ -18,17 +18,18 @@ use enigma_core::{
 use crate::{
     db,
     helpers::{
-        ensure_csrf_cookie, load_page_context, session_user_id, ui_error_response,
-        ui_login_or_error, validate_csrf,
+        enforce_password_change, ensure_csrf_cookie, load_page_context, session_user_id,
+        ui_error_response, ui_login_or_error, validate_csrf,
     },
     models::{
-        ApiKeyCreateForm, CreateSecretForm, DeleteForm, LoginForm, MemberAddForm, MemberRoleForm,
+        AdminMemberAddForm, AdminProjectCreateForm, AdminUserCreateForm, ApiKeyCreateForm,
+        CreateSecretForm, DeleteForm, LoginForm, MemberAddForm, MemberRoleForm, PasswordChangeForm,
         ProjectQuery, SecretActionForm, SecretFilter, SecretPageQuery,
     },
     views::{
-        self, ActiveNav, ApiKeyCreatedTemplate, ApiKeysTemplate, LoginTemplate, MembersTemplate,
-        NewSecretTemplate, ProjectsTemplate, SecretDetailTemplate, SecretVersionDetailTemplate,
-        SecretVersionsTemplate, SecretsTemplate,
+        self, ActiveNav, AdminTemplate, ApiKeyCreatedTemplate, ApiKeysTemplate, LoginTemplate,
+        MembersTemplate, NewSecretTemplate, OnboardingTemplate, ProjectsTemplate,
+        SecretDetailTemplate, SecretVersionDetailTemplate, SecretVersionsTemplate, SecretsTemplate,
     },
 };
 
@@ -40,6 +41,10 @@ pub fn router() -> Router<AppState> {
             axum::routing::get(login_page).post(login_submit),
         )
         .route("/ui/logout", axum::routing::post(logout_submit))
+        .route(
+            "/ui/onboarding",
+            axum::routing::get(onboarding_page).post(onboarding_submit),
+        )
         .route("/ui/projects", axum::routing::get(projects_page))
         .route(
             "/ui/projects/{project}/envs/{env}/secrets",
@@ -73,6 +78,17 @@ pub fn router() -> Router<AppState> {
             "/ui/projects/{project}/api-keys/{key_id}/delete",
             axum::routing::post(api_key_delete_submit),
         )
+        .route("/ui/admin", axum::routing::get(admin_page))
+        .route("/ui/admin/users", axum::routing::post(admin_user_create_submit))
+        .route("/ui/admin/projects", axum::routing::post(admin_project_create_submit))
+        .route("/ui/admin/members", axum::routing::post(admin_member_add_submit))
+}
+
+fn redirect_if_onboarding(
+    jar: &CookieJar,
+    ctx: &crate::models::PageContext,
+) -> Option<axum::response::Response> {
+    enforce_password_change(ctx).map(|redirect| (jar.clone(), redirect).into_response())
 }
 
 async fn index(State(state): State<AppState>, jar: CookieJar) -> impl IntoResponse {
@@ -129,6 +145,13 @@ async fn login_submit(
     };
 
     let jar = jar.add(cookie);
+    let user = match db::load_user(&state.pool, user_id).await {
+        Ok(user) => user,
+        Err(err) => return ui_error_response(err, None),
+    };
+    if user.must_change_password {
+        return (jar, Redirect::to("/ui/onboarding")).into_response();
+    }
     (jar, Redirect::to("/ui/projects")).into_response()
 }
 
@@ -158,6 +181,9 @@ async fn projects_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let default_env = views::default_env();
     let projects = ctx
@@ -206,6 +232,9 @@ async fn secrets_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
@@ -281,6 +310,9 @@ async fn new_secret_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
@@ -322,6 +354,9 @@ async fn create_secret_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result = db::create_secret(&state, ctx.user.id, &project, &env, &payload).await;
     match result {
@@ -347,6 +382,9 @@ async fn secret_detail_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     if !core_secrets::is_env_allowed(&env) {
         let err = AppError::unprocessable("invalid environment");
@@ -497,6 +535,9 @@ async fn secret_action_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let parsed = match core_secrets::parse_secret_rest(&rest) {
         Ok(parsed) => parsed,
@@ -559,6 +600,9 @@ async fn members_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let members = match db::list_members(&state.pool, ctx.user.id, &project).await {
         Ok(members) => members,
@@ -613,6 +657,9 @@ async fn member_add_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result = db::add_member(
         &state.pool,
@@ -646,6 +693,9 @@ async fn member_role_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result =
         db::update_member_role(&state.pool, ctx.user.id, &project, user_id, &payload.role).await;
@@ -673,6 +723,9 @@ async fn member_remove_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result = db::remove_member(&state.pool, ctx.user.id, &project, user_id).await;
     match result {
@@ -697,6 +750,9 @@ async fn api_keys_page(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let keys = match db::list_api_keys(&state.pool, ctx.user.id, &project).await {
         Ok(keys) => keys,
@@ -756,6 +812,9 @@ async fn api_key_create_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_login_or_error(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result = db::create_api_key(&state.pool, ctx.user.id, &project, payload).await;
     match result {
@@ -795,6 +854,9 @@ async fn api_key_delete_submit(
         Ok(ctx) => ctx,
         Err(err) => return ui_error_response(err, None),
     };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
 
     let result = db::delete_api_key(&state.pool, ctx.user.id, &project, key_id).await;
     match result {
@@ -803,6 +865,206 @@ async fn api_key_delete_submit(
             project
         ))
         .into_response(),
+        Err(err) => ui_error_response(err, Some(&ctx)),
+    }
+}
+
+async fn onboarding_page(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Query(query): Query<ProjectQuery>,
+) -> impl IntoResponse {
+    let (jar, csrf) = ensure_csrf_cookie(jar);
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+
+    if !ctx.user.must_change_password {
+        return (jar, Redirect::to("/ui/projects")).into_response();
+    }
+
+    let template = OnboardingTemplate {
+        base: views::base_context(
+            "Set password",
+            Some(&ctx),
+            query.notice.as_deref(),
+            query.error.as_deref(),
+            None,
+        ),
+        csrf,
+    };
+
+    let body = match views::render_template(template) {
+        Ok(body) => body,
+        Err(err) => return ui_error_response(err, Some(&ctx)),
+    };
+
+    (jar, Html(body)).into_response()
+}
+
+async fn onboarding_submit(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(payload): Form<PasswordChangeForm>,
+) -> impl IntoResponse {
+    if let Err(err) = validate_csrf(&jar, &payload.csrf_token) {
+        return ui_error_response(err, None);
+    }
+
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+
+    if payload.password.trim().is_empty() {
+        return Redirect::to("/ui/onboarding?error=Password%20is%20required").into_response();
+    }
+    if payload.password != payload.password_confirm {
+        return Redirect::to("/ui/onboarding?error=Passwords%20do%20not%20match").into_response();
+    }
+
+    match db::update_password(&state.pool, ctx.user.id, &payload.password).await {
+        Ok(()) => Redirect::to("/ui/projects?notice=Password%20updated").into_response(),
+        Err(err) => ui_error_response(err, Some(&ctx)),
+    }
+}
+
+async fn admin_page(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Query(query): Query<ProjectQuery>,
+) -> impl IntoResponse {
+    let (jar, csrf) = ensure_csrf_cookie(jar);
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
+    if !ctx.user.is_admin {
+        return ui_error_response(AppError::forbidden("admin access required"), Some(&ctx));
+    }
+
+    let users = match db::list_all_users(&state.pool).await {
+        Ok(users) => users
+            .into_iter()
+            .map(|(_, email)| views::AdminUserOptionView { email })
+            .collect(),
+        Err(err) => return ui_error_response(err, Some(&ctx)),
+    };
+    let projects = match db::list_all_projects(&state.pool).await {
+        Ok(projects) => projects
+            .into_iter()
+            .map(|(slug, name)| views::AdminProjectOptionView { slug, name })
+            .collect(),
+        Err(err) => return ui_error_response(err, Some(&ctx)),
+    };
+
+    let template = AdminTemplate {
+        base: views::base_context(
+            "Admin",
+            Some(&ctx),
+            query.notice.as_deref(),
+            query.error.as_deref(),
+            Some(ActiveNav::Admin),
+        ),
+        csrf,
+        users,
+        projects,
+        role_options: views::role_options(None),
+    };
+
+    let body = match views::render_template(template) {
+        Ok(body) => body,
+        Err(err) => return ui_error_response(err, Some(&ctx)),
+    };
+
+    (jar, Html(body)).into_response()
+}
+
+async fn admin_user_create_submit(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(payload): Form<AdminUserCreateForm>,
+) -> impl IntoResponse {
+    if let Err(err) = validate_csrf(&jar, &payload.csrf_token) {
+        return ui_error_response(err, None);
+    }
+
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
+    if !ctx.user.is_admin {
+        return ui_error_response(AppError::forbidden("admin access required"), Some(&ctx));
+    }
+
+    match db::create_user(&state.pool, &payload.email, &payload.temp_password).await {
+        Ok(()) => Redirect::to("/ui/admin?notice=User%20created").into_response(),
+        Err(err) => ui_error_response(err, Some(&ctx)),
+    }
+}
+
+async fn admin_project_create_submit(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(payload): Form<AdminProjectCreateForm>,
+) -> impl IntoResponse {
+    if let Err(err) = validate_csrf(&jar, &payload.csrf_token) {
+        return ui_error_response(err, None);
+    }
+
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
+    if !ctx.user.is_admin {
+        return ui_error_response(AppError::forbidden("admin access required"), Some(&ctx));
+    }
+
+    match db::create_project(&state.pool, ctx.user.id, &payload.slug, &payload.name).await {
+        Ok(()) => Redirect::to("/ui/admin?notice=Project%20created").into_response(),
+        Err(err) => ui_error_response(err, Some(&ctx)),
+    }
+}
+
+async fn admin_member_add_submit(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Form(payload): Form<AdminMemberAddForm>,
+) -> impl IntoResponse {
+    if let Err(err) = validate_csrf(&jar, &payload.csrf_token) {
+        return ui_error_response(err, None);
+    }
+
+    let ctx = match load_page_context(&state.pool, &jar, None).await {
+        Ok(ctx) => ctx,
+        Err(err) => return ui_login_or_error(err, None),
+    };
+    if let Some(response) = redirect_if_onboarding(&jar, &ctx) {
+        return response;
+    }
+    if !ctx.user.is_admin {
+        return ui_error_response(AppError::forbidden("admin access required"), Some(&ctx));
+    }
+
+    match db::admin_add_member(
+        &state.pool,
+        &payload.project,
+        &payload.email,
+        &payload.role,
+    )
+    .await
+    {
+        Ok(()) => Redirect::to("/ui/admin?notice=Member%20assigned").into_response(),
         Err(err) => ui_error_response(err, Some(&ctx)),
     }
 }

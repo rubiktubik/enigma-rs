@@ -14,6 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = create_pool(&config.database_url).await?;
     startup::run_migrations(&pool).await?;
+    startup::bootstrap_admin(&pool).await?;
 
     let keks = KekStore::from_env()?;
     let state = AppState { pool, keks };
