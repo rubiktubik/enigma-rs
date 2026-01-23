@@ -9,5 +9,7 @@ test("login redirects to projects", async ({ page, testEnv }) => {
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page).toHaveURL(/\/ui\/projects$/);
-  await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your projects" }),
+  ).toBeVisible();
 });
