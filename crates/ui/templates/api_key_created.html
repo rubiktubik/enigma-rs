@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<section class="section">
+    <div class="section-header">
+        <div>
+            <h1>API key created</h1>
+            <p class="subtle">Copy the token now. You will not see it again.</p>
+        </div>
+        <a class="btn" href="{{ back_url }}">Back to keys</a>
+    </div>
+    <div class="panel">
+        <div class="token-box" data-token>
+            <code>{{ token }}</code>
+            <button class="btn tiny" type="button" data-copy-token>Copy</button>
+        </div>
+    </div>
+</section>
+{% endblock %}

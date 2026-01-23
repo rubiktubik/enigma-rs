@@ -1,0 +1,79 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<section class="section">
+    <div class="section-header">
+        <div>
+            <h1>Members</h1>
+            <p class="subtle">Project roles define what each member can do.</p>
+        </div>
+    </div>
+    <div class="panel split">
+        <div>
+            <h3>Invite member</h3>
+            <form method="post" action="{{ add_url }}" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <label>
+                    <span>Email</span>
+                    <input name="email" type="email" placeholder="member@company.com" required>
+                </label>
+                <label>
+                    <span>Role</span>
+                    <select name="role">
+                        {% for option in add_role_options %}
+                            {% if option.selected %}
+                                <option value="{{ option.value }}" selected>{{ option.label }}</option>
+                            {% else %}
+                                <option value="{{ option.value }}">{{ option.label }}</option>
+                            {% endif %}
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="btn primary" type="submit">Add member</button>
+            </form>
+        </div>
+        <div>
+            <h3>Current members</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for member in rows %}
+                        <tr style="animation-delay: {{ member.delay }}ms;">
+                            <td>{{ member.email }}</td>
+                            <td>
+                                <form method="post" action="{{ member.update_url }}" class="inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                                    <select name="role">
+                                        {% for option in member.role_options %}
+                                            {% if option.selected %}
+                                                <option value="{{ option.value }}" selected>{{ option.label }}</option>
+                                            {% else %}
+                                                <option value="{{ option.value }}">{{ option.label }}</option>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                    <button class="btn tiny" type="submit">Update</button>
+                                </form>
+                            </td>
+                            <td>
+                                <form method="post" action="{{ member.remove_url }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                                    <button class="btn ghost tiny" type="submit">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% if base.layout.has_user %}
+<div class="user-pill">
+    <span>{{ base.layout.user_email }}</span>
+    <form method="post" action="/ui/logout">
+        <button class="btn tiny" type="submit">Sign out</button>
+    </form>
+</div>
+{% endif %}
