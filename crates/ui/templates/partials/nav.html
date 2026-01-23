@@ -1,9 +1,9 @@
 {% if base.layout.has_active_project %}
 <aside class="sidebar">
     <h3>{{ base.layout.active_project.name }}</h3>
-    <a class="nav-link{% if base.active_nav == "secrets" %} active{% endif %}" href="{{ base.layout.active_project.secrets_url }}">Secrets</a>
-    <a class="nav-link{% if base.active_nav == "members" %} active{% endif %}" href="{{ base.layout.active_project.members_url }}">Members</a>
-    <a class="nav-link{% if base.active_nav == "api_keys" %} active{% endif %}" href="{{ base.layout.active_project.api_keys_url }}">API Keys</a>
+    <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::Secrets) %} active{% endif %}" href="{{ base.layout.active_project.secrets_url }}">Secrets</a>
+    <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::Members) %} active{% endif %}" href="{{ base.layout.active_project.members_url }}">Members</a>
+    <a class="nav-link{% if base.active_nav == Some(crate::views::ActiveNav::ApiKeys) %} active{% endif %}" href="{{ base.layout.active_project.api_keys_url }}">API Keys</a>
     <div class="hint">Role: {{ base.layout.active_project.role }}</div>
 </aside>
 {% endif %}

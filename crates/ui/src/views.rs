@@ -16,11 +16,20 @@ pub struct BaseContext {
     pub notice: String,
     pub has_error: bool,
     pub error: String,
-    pub active_nav: String,
+    pub active_nav: Option<ActiveNav>,
     pub layout: LayoutContext,
     pub style: &'static str,
     pub script: &'static str,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ActiveNav {
+    Secrets,
+    Members,
+    ApiKeys,
+}
+
+impl ActiveNav {}
 
 #[derive(Clone, Debug, Default)]
 pub struct LayoutContext {
@@ -236,7 +245,7 @@ pub fn base_context(
     ctx: Option<&PageContext>,
     notice: Option<&str>,
     error: Option<&str>,
-    active_nav: Option<&str>,
+    active_nav: Option<ActiveNav>,
 ) -> BaseContext {
     let title = title.into();
     let (has_notice, notice) = match notice {
@@ -247,7 +256,6 @@ pub fn base_context(
         Some(value) => (true, value.to_string()),
         None => (false, String::new()),
     };
-    let active_nav = active_nav.unwrap_or("").to_string();
 
     BaseContext {
         title,
@@ -297,10 +305,7 @@ fn build_layout(ctx: Option<&PageContext>) -> LayoutContext {
 }
 
 fn active_project_view(project: &ProjectSummary, default_env: &str) -> ActiveProjectView {
-    let secrets_url = format!(
-        "/ui/projects/{}/envs/{}/secrets",
-        project.slug, default_env
-    );
+    let secrets_url = format!("/ui/projects/{}/envs/{}/secrets", project.slug, default_env);
     ActiveProjectView {
         name: project.name.clone(),
         role: project.role.as_str().to_string(),
@@ -318,10 +323,7 @@ fn project_option_view(
     let is_active = active
         .map(|active| active.slug == project.slug)
         .unwrap_or(false);
-    let url = format!(
-        "/ui/projects/{}/envs/{}/secrets",
-        project.slug, default_env
-    );
+    let url = format!("/ui/projects/{}/envs/{}/secrets", project.slug, default_env);
     ProjectOptionView {
         name: project.name.clone(),
         url,
