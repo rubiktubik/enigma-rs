@@ -99,7 +99,7 @@ pub async fn load_page_context(
 pub fn ui_error_response(err: AppError, ctx: Option<&PageContext>) -> axum::response::Response {
     let (status, message) = (err.status(), err.message().to_string());
     let template = views::ErrorTemplate {
-        base: views::base_context("Error", ctx, None, Some(&message)),
+        base: views::base_context("Error", ctx, None, Some(&message), None),
         message: message.clone(),
     };
 

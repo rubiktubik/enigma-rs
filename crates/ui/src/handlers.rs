@@ -87,7 +87,13 @@ async fn login_page(jar: CookieJar, Query(query): Query<ProjectQuery>) -> impl I
     let (jar, csrf) = ensure_csrf_cookie(jar);
 
     let template = LoginTemplate {
-        base: views::base_context("Login", None, query.notice.as_deref(), query.error.as_deref()),
+        base: views::base_context(
+            "Login",
+            None,
+            query.notice.as_deref(),
+            query.error.as_deref(),
+            None,
+        ),
         csrf,
     };
 
@@ -176,6 +182,7 @@ async fn projects_page(
             Some(&ctx),
             query.notice.as_deref(),
             query.error.as_deref(),
+            None,
         ),
         projects,
     };
@@ -246,6 +253,7 @@ async fn secrets_page(
             Some(&ctx),
             query.notice.as_deref(),
             query.error.as_deref(),
+            Some("secrets"),
         ),
         new_secret_url: format!("/ui/projects/{project}/envs/{env}/secrets/new"),
         env_options,
@@ -285,6 +293,7 @@ async fn new_secret_page(
             Some(&ctx),
             query.notice.as_deref(),
             query.error.as_deref(),
+            Some("secrets"),
         ),
         csrf,
         create_url: format!("/ui/projects/{project}/envs/{env}/secrets"),
@@ -378,6 +387,7 @@ async fn secret_detail_page(
                     Some(&ctx),
                     query.notice.as_deref(),
                     query.error.as_deref(),
+                    Some("secrets"),
                 ),
                 project: project.clone(),
                 env: env.clone(),
@@ -424,6 +434,7 @@ async fn secret_detail_page(
                     Some(&ctx),
                     query.notice.as_deref(),
                     query.error.as_deref(),
+                    Some("secrets"),
                 ),
                 project: project.clone(),
                 env: env.clone(),
@@ -450,6 +461,7 @@ async fn secret_detail_page(
                     Some(&ctx),
                     query.notice.as_deref(),
                     query.error.as_deref(),
+                    Some("secrets"),
                 ),
                 project: project.clone(),
                 env: env.clone(),
@@ -571,6 +583,7 @@ async fn members_page(
             Some(&ctx),
             query.notice.as_deref(),
             query.error.as_deref(),
+            Some("members"),
         ),
         csrf,
         add_url: format!("/ui/projects/{project}/members"),
@@ -710,6 +723,7 @@ async fn api_keys_page(
             Some(&ctx),
             query.notice.as_deref(),
             query.error.as_deref(),
+            Some("api_keys"),
         ),
         csrf,
         create_url: format!("/ui/projects/{project}/api-keys"),
@@ -752,6 +766,7 @@ async fn api_key_create_submit(
                     Some(&ctx),
                     Some("Key generated"),
                     None,
+                    Some("api_keys"),
                 ),
                 token,
                 back_url: format!("/ui/projects/{project}/api-keys"),

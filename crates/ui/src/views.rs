@@ -16,6 +16,7 @@ pub struct BaseContext {
     pub notice: String,
     pub has_error: bool,
     pub error: String,
+    pub active_nav: String,
     pub layout: LayoutContext,
     pub style: &'static str,
     pub script: &'static str,
@@ -235,6 +236,7 @@ pub fn base_context(
     ctx: Option<&PageContext>,
     notice: Option<&str>,
     error: Option<&str>,
+    active_nav: Option<&str>,
 ) -> BaseContext {
     let title = title.into();
     let (has_notice, notice) = match notice {
@@ -245,6 +247,7 @@ pub fn base_context(
         Some(value) => (true, value.to_string()),
         None => (false, String::new()),
     };
+    let active_nav = active_nav.unwrap_or("").to_string();
 
     BaseContext {
         title,
@@ -252,6 +255,7 @@ pub fn base_context(
         notice,
         has_error,
         error,
+        active_nav,
         layout: build_layout(ctx),
         style: STYLE,
         script: SCRIPT,
