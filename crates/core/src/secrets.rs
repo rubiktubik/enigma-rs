@@ -47,14 +47,16 @@ pub fn parse_secret_rest(rest: &str) -> Result<SecretRest, AppError> {
         return Err(AppError::bad_request("path must include key"));
     }
 
-    if segments.len() == 3 && segments[2] == "versions" {
-        let (path, key) = split_path_key(&segments)?;
+    if segments.len() >= 3 && segments.last() == Some(&"versions") {
+        let key = segments[segments.len() - 2].to_string();
+        let path = segments[..segments.len() - 2].join("/");
         return Ok(SecretRest::Versions { path, key });
     }
 
-    if segments.len() == 4 && segments[2] == "versions" {
-        let (path, key) = split_path_key(&segments)?;
-        let version = segments[3]
+    if segments.len() >= 4 && segments[segments.len() - 2] == "versions" {
+        let key = segments[segments.len() - 3].to_string();
+        let path = segments[..segments.len() - 3].join("/");
+        let version = segments[segments.len() - 1]
             .parse::<i32>()
             .map_err(|_| AppError::bad_request("invalid version"))?;
         return Ok(SecretRest::Version { path, key, version });
