@@ -6,6 +6,24 @@ Minimal secrets service with a Datastar UI.
 
 1) Start Postgres and set required env vars:
 
+If you want a quick local Postgres container, use the helper script:
+
+```bash
+./scripts/postgres.sh up
+```
+
+To remove it when you're done:
+
+```bash
+./scripts/postgres.sh down
+```
+
+Optional overrides:
+
+```bash
+POSTGRES_PASSWORD=secret PORT=5433 ./scripts/postgres.sh up
+```
+
 ```bash
 export DATABASE_URL="postgres://postgres:postgres@localhost:5432/enigma"
 export KEK_CURRENT_ID="dev"
