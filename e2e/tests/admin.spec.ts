@@ -7,7 +7,9 @@ test("admin page access control", async ({ page, testEnv }) => {
   await loginAs(page, testEnv, fixtures.user);
   await page.goto(`${baseUrl}/ui/admin`);
 
-  await expect(page.getByText("admin access required")).toBeVisible();
+  await expect(
+    page.locator(".banner.danger", { hasText: "admin access required" }),
+  ).toBeVisible();
 });
 
 test("admin creates user", async ({ page, testEnv }) => {
@@ -48,12 +50,17 @@ test("admin assigns member", async ({ page, testEnv }) => {
   await loginAs(page, testEnv, fixtures.admin);
   await page.goto(`${baseUrl}/ui/admin`);
 
-  await page
+  const assignForm = page.locator('form[action="/ui/admin/members"]');
+  await assignForm
     .getByLabel("Project", { exact: true })
     .selectOption(fixtures.project.slug);
-  await page.getByLabel("User").selectOption(fixtures.memberAssign.email);
-  await page.getByLabel("Role", { exact: true }).selectOption("reader");
-  await page.getByRole("button", { name: "Assign member" }).click();
+  await assignForm
+    .getByLabel("User", { exact: true })
+    .selectOption(fixtures.memberAssign.email);
+  await assignForm
+    .getByLabel("Role", { exact: true })
+    .selectOption("reader");
+  await assignForm.getByRole("button", { name: "Assign member" }).click();
 
   await expect(page.getByText("Member assigned")).toBeVisible();
 

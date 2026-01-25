@@ -64,7 +64,9 @@ test("invalid environment blocked", async ({ page, testEnv }) => {
     `${baseUrl}/ui/projects/${fixtures.project.slug}/envs/invalid/secrets`,
   );
 
-  await expect(page.getByText("invalid environment")).toBeVisible();
+  await expect(
+    page.locator(".banner.danger", { hasText: "invalid environment" }),
+  ).toBeVisible();
 });
 
 test("new secret page renders", async ({ page, testEnv }) => {
@@ -127,7 +129,9 @@ test("create secret validation errors", async ({ page, testEnv }) => {
 
   await page.getByRole("button", { name: "Create secret" }).click();
 
-  await expect(page.getByText("path and key are required")).toBeVisible();
+  await expect(
+    page.locator(".banner.danger", { hasText: "path and key are required" }),
+  ).toBeVisible();
 });
 
 test("view secret detail", async ({ page, testEnv }) => {
@@ -145,7 +149,7 @@ test("view secret detail", async ({ page, testEnv }) => {
   });
 
   await expect(page.getByText("Latest version v1")).toBeVisible();
-  await expect(page.getByText("v1")).toBeVisible();
+  await expect(page.getByRole("link", { name: "v1" })).toBeVisible();
   await expect(page.locator("textarea.secret-value")).toHaveValue(value);
 });
 
@@ -172,7 +176,7 @@ test("update secret value", async ({ page, testEnv }) => {
 
   await expect(page.getByText("Latest version v2")).toBeVisible();
   await expect(page.locator("textarea.secret-value")).toHaveValue(updatedValue);
-  await expect(page.getByText("v2")).toBeVisible();
+  await expect(page.getByRole("link", { name: "v2" })).toBeVisible();
 });
 
 test("delete secret", async ({ page, testEnv }) => {

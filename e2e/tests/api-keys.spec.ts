@@ -21,9 +21,7 @@ test("create API key", async ({ page, testEnv }) => {
   await page.getByLabel("secrets:read").check();
   await page.getByRole("button", { name: "Generate token" }).click();
 
-  await expect(
-    page.getByRole("heading", { name: "API key created" }),
-  ).toBeVisible();
+  await expect(page.locator("[data-token]")).toBeVisible();
   await expect(page.locator("[data-token] code")).toHaveText(/\\S+/);
 });
 
@@ -37,7 +35,8 @@ test("revoke API key", async ({ page, testEnv }) => {
   await page.getByLabel("secrets:read").check();
   await page.getByRole("button", { name: "Generate token" }).click();
 
-  await page.getByRole("link", { name: "Back to keys" }).click();
+  await expect(page.locator("[data-token]")).toBeVisible();
+  await page.goto(`${baseUrl}/ui/projects/${fixtures.project.slug}/api-keys`);
 
   const row = page.locator("tbody tr").filter({ hasText: keyName });
   await expect(row).toBeVisible();

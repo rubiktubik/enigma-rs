@@ -7,7 +7,9 @@ test("members list page", async ({ page, testEnv }) => {
   await loginAs(page, testEnv, fixtures.admin);
   await page.goto(`${baseUrl}/ui/projects/${fixtures.project.slug}/members`);
 
-  await expect(page.getByRole("heading", { name: "Members" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Members", level: 1 }),
+  ).toBeVisible();
   await expect(page.getByText(fixtures.admin.email)).toBeVisible();
 });
 

@@ -26,7 +26,9 @@ test("missing/invalid CSRF token", async ({ page, testEnv }) => {
 
   await page.getByRole("button", { name: "Create secret" }).click();
 
-  await expect(page.getByText("invalid csrf token")).toBeVisible();
+  await expect(
+    page.locator(".banner.danger", { hasText: "invalid csrf token" }),
+  ).toBeVisible();
 });
 
 test("unauthorized access", async ({ page, testEnv }) => {
