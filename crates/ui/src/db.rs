@@ -654,7 +654,7 @@ pub async fn create_api_key(
     let (project_id, role) = require_project_role(pool, project, user_id).await?;
     ensure_owner_or_maintainer(role)?;
 
-    let scopes = payload.scopes.unwrap_or_default();
+    let scopes = payload.scopes;
     validate_scopes(&scopes)?;
     if payload.name.trim().is_empty() {
         return Err(AppError::unprocessable("name is required"));

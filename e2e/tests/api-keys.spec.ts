@@ -22,7 +22,9 @@ test("create API key", async ({ page, testEnv }) => {
   await page.getByRole("button", { name: "Generate token" }).click();
 
   await expect(page.locator("[data-token]")).toBeVisible();
-  await expect(page.locator("[data-token] code")).toHaveText(/\\S+/);
+  await expect(page.locator("[data-token] code")).toHaveText(
+    /[a-z0-9A-Z]{8}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{12}\..+_.+-.+/,
+  );
 });
 
 test("revoke API key", async ({ page, testEnv }) => {
@@ -43,7 +45,9 @@ test("revoke API key", async ({ page, testEnv }) => {
   await row.getByRole("button", { name: "Revoke" }).click();
 
   await expect(page).toHaveURL(
-    new RegExp(`/ui/projects/${fixtures.project.slug}/api-keys\\?notice=Key%20revoked$`),
+    new RegExp(
+      `/ui/projects/${fixtures.project.slug}/api-keys\\?notice=Key%20revoked$`,
+    ),
   );
   await expect(page.locator("tbody")).not.toContainText(keyName);
 });
