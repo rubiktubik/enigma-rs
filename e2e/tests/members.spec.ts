@@ -10,7 +10,9 @@ test("members list page", async ({ page, testEnv }) => {
   await expect(
     page.getByRole("heading", { name: "Members", level: 1 }),
   ).toBeVisible();
-  await expect(page.getByText(fixtures.admin.email)).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: fixtures.admin.email }),
+  ).toBeVisible();
 });
 
 test("add member", async ({ page, testEnv }) => {
@@ -48,7 +50,9 @@ test("update member role", async ({ page, testEnv }) => {
   await row.getByRole("button", { name: "Update" }).click();
 
   await expect(page).toHaveURL(
-    new RegExp(`/ui/projects/${fixtures.project.slug}/members\\?notice=Member%20updated$`),
+    new RegExp(
+      `/ui/projects/${fixtures.project.slug}/members\\?notice=Member%20updated$`,
+    ),
   );
   await expect(row.getByRole("combobox")).toHaveValue("maintainer");
 });
@@ -71,7 +75,11 @@ test("remove member", async ({ page, testEnv }) => {
   await row.getByRole("button", { name: "Remove" }).click();
 
   await expect(page).toHaveURL(
-    new RegExp(`/ui/projects/${fixtures.project.slug}/members\\?notice=Member%20removed$`),
+    new RegExp(
+      `/ui/projects/${fixtures.project.slug}/members\\?notice=Member%20removed$`,
+    ),
   );
-  await expect(page.locator("tbody")).not.toContainText(fixtures.memberRemove.email);
+  await expect(page.locator("tbody")).not.toContainText(
+    fixtures.memberRemove.email,
+  );
 });

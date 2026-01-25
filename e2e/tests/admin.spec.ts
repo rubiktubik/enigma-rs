@@ -51,14 +51,15 @@ test("admin assigns member", async ({ page, testEnv }) => {
   await page.goto(`${baseUrl}/ui/admin`);
 
   const assignForm = page.locator('form[action="/ui/admin/members"]');
+  await expect(assignForm).toBeVisible();
   await assignForm
-    .getByLabel("Project", { exact: true })
+    .getByRole("combobox", { name: "Project" })
     .selectOption(fixtures.project.slug);
   await assignForm
-    .getByLabel("User", { exact: true })
+    .getByRole("combobox", { name: "User" })
     .selectOption(fixtures.memberAssign.email);
   await assignForm
-    .getByLabel("Role", { exact: true })
+    .getByRole("combobox", { name: "Role" })
     .selectOption("reader");
   await assignForm.getByRole("button", { name: "Assign member" }).click();
 
