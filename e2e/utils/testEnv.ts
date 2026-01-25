@@ -19,7 +19,61 @@ type Fixtures = {
     isAdmin: boolean;
     mustChangePassword: boolean;
   };
+  user: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  onboarding: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  onboardingSuccess: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  memberAdd: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  memberUpdate: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  memberRemove: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
+  memberAssign: {
+    id: string;
+    email: string;
+    password: string;
+    isAdmin: boolean;
+    mustChangePassword: boolean;
+  };
   project: {
+    id: string;
+    slug: string;
+    name: string;
+  };
+  secondaryProject: {
     id: string;
     slug: string;
     name: string;
@@ -55,21 +109,47 @@ async function seedDatabase(dbUrl: string, fixtures: Fixtures) {
   const client = new Client({ connectionString: dbUrl });
   await client.connect();
   try {
-    const passwordHash = await argon2.hash(fixtures.admin.password);
-    await client.query(
-      "INSERT INTO users (id, email, password_hash, is_admin, must_change_password) VALUES ($1, $2, $3, $4, $5)",
-      [
-        fixtures.admin.id,
-        fixtures.admin.email,
-        passwordHash,
-        fixtures.admin.isAdmin,
-        fixtures.admin.mustChangePassword,
-      ],
-    );
+    const users = [
+      fixtures.admin,
+      fixtures.user,
+      fixtures.onboarding,
+      fixtures.onboardingSuccess,
+      fixtures.memberAdd,
+      fixtures.memberUpdate,
+      fixtures.memberRemove,
+      fixtures.memberAssign,
+    ];
+
+    for (const user of users) {
+      const passwordHash = await argon2.hash(user.password);
+      await client.query(
+        "INSERT INTO users (id, email, password_hash, is_admin, must_change_password) VALUES ($1, $2, $3, $4, $5)",
+        [
+          user.id,
+          user.email,
+          passwordHash,
+          user.isAdmin,
+          user.mustChangePassword,
+        ],
+      );
+    }
 
     await client.query(
       "INSERT INTO projects (id, slug, name) VALUES ($1, $2, $3)",
       [fixtures.project.id, fixtures.project.slug, fixtures.project.name],
+    );
+    await client.query(
+      "INSERT INTO projects (id, slug, name) VALUES ($1, $2, $3)",
+      [
+        fixtures.secondaryProject.id,
+        fixtures.secondaryProject.slug,
+        fixtures.secondaryProject.name,
+      ],
+    );
+
+    await client.query(
+      "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3)",
+      [fixtures.project.id, fixtures.admin.id, "owner"],
     );
   } finally {
     await client.end();
@@ -137,10 +217,64 @@ export async function startTestEnvironment(): Promise<TestEnvironment> {
       isAdmin: true,
       mustChangePassword: false,
     },
+    user: {
+      id: crypto.randomUUID(),
+      email: "user@example.com",
+      password: "user-password-123",
+      isAdmin: false,
+      mustChangePassword: false,
+    },
+    onboarding: {
+      id: crypto.randomUUID(),
+      email: "onboarding@example.com",
+      password: "onboarding-password-123",
+      isAdmin: false,
+      mustChangePassword: true,
+    },
+    onboardingSuccess: {
+      id: crypto.randomUUID(),
+      email: "onboarding-success@example.com",
+      password: "onboarding-success-123",
+      isAdmin: false,
+      mustChangePassword: true,
+    },
+    memberAdd: {
+      id: crypto.randomUUID(),
+      email: "member-add@example.com",
+      password: "member-add-123",
+      isAdmin: false,
+      mustChangePassword: false,
+    },
+    memberUpdate: {
+      id: crypto.randomUUID(),
+      email: "member-update@example.com",
+      password: "member-update-123",
+      isAdmin: false,
+      mustChangePassword: false,
+    },
+    memberRemove: {
+      id: crypto.randomUUID(),
+      email: "member-remove@example.com",
+      password: "member-remove-123",
+      isAdmin: false,
+      mustChangePassword: false,
+    },
+    memberAssign: {
+      id: crypto.randomUUID(),
+      email: "member-assign@example.com",
+      password: "member-assign-123",
+      isAdmin: false,
+      mustChangePassword: false,
+    },
     project: {
       id: crypto.randomUUID(),
       slug: "acme",
       name: "Acme",
+    },
+    secondaryProject: {
+      id: crypto.randomUUID(),
+      slug: "bravo",
+      name: "Bravo",
     },
   };
 
