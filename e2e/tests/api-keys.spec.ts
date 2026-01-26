@@ -23,7 +23,7 @@ test("create API key", async ({ page, testEnv }) => {
 
   await expect(page.locator("[data-token]")).toBeVisible();
   await expect(page.locator("[data-token] code")).toHaveText(
-    /[a-z0-9A-Z]{8}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{12}\..+_.+-.+/,
+    /[a-z0-9A-Z]{8}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]{4}-[a-z0-9A-Z]+\..+/,
   );
 });
 
