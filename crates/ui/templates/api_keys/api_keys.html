@@ -1,0 +1,70 @@
+{% extends "shared/layout.html" %}
+
+{% block content %}
+<section class="section">
+    <div class="section-header">
+        <div>
+            <h1>API keys</h1>
+            <p class="subtle">Tokens for automation, ESO fetch, and CI workflows.</p>
+        </div>
+    </div>
+    <div class="panel split">
+        <div>
+            <h3>Create new key</h3>
+            <form method="post" action="{{ create_url }}" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <label>
+                    <span>Name</span>
+                    <input name="name" placeholder="Deploy pipeline" required>
+                </label>
+                <label>
+                    <span>Expires at (UTC)</span>
+                    <input name="expires_at" type="datetime-local">
+                </label>
+                <fieldset>
+                    <legend>Scopes</legend>
+                    <label><input type="checkbox" name="scopes" value="{{ secrets_read }}"> secrets:read</label>
+                    <label><input type="checkbox" name="scopes" value="{{ secrets_write }}"> secrets:write</label>
+                    <label><input type="checkbox" name="scopes" value="{{ secrets_admin }}"> secrets:admin</label>
+                    <label><input type="checkbox" name="scopes" value="{{ eso_read }}"> eso:read</label>
+                </fieldset>
+                <button class="btn primary" type="submit">Generate token</button>
+            </form>
+        </div>
+        <div>
+            <h3>Existing keys</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Scopes</th>
+                            <th>Created</th>
+                            <th>Expires</th>
+                            <th>Last used</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for key in rows %}
+                        <tr style="animation-delay: {{ key.delay }}ms;">
+                            <td>{{ key.name }}</td>
+                            <td>{{ key.scopes }}</td>
+                            <td class="muted">{{ key.created_at }}</td>
+                            <td class="muted">{{ key.expires_at }}</td>
+                            <td class="muted">{{ key.last_used_at }}</td>
+                            <td>
+                                <form method="post" action="{{ key.delete_url }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                                    <button class="btn ghost tiny" type="submit">Revoke</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
