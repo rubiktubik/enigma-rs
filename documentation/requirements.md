@@ -247,7 +247,7 @@ ESO kann Secrets von beliebigen HTTP-Endpunkten holen, wenn ein JSON zurückkomm
 
 #### Ziel: Ein stabiler „Fetch“-Endpoint
 
-* `GET /api/v1/external-secrets/{ns}/{env}/{path}/{key}`
+* `GET /api/v1/eso/fetch?ref=<project>/<env>/<path>/<key>`
 * Auth über Bearer Token (separates API Key Scope, z. B. `eso:read`)
 * Response:
 
@@ -264,8 +264,8 @@ ESO kann Secrets von beliebigen HTTP-Endpunkten holen, wenn ein JSON zurückkomm
 
 Beispiel-Idee (konzeptionell):
 
-* `remoteRef.key` enthält z. B. `apps/payment/DATABASE_URL`
-* Server mapped das auf `{path}/{key}` innerhalb von `{ns}/{env}`
+* `remoteRef.key` enthält z. B. `acme/prod/apps/payment/DATABASE_URL`
+* Server parsed das in `<project>/<env>/<path>/<key>`
 
 **Server-Anforderung:** Der Endpoint muss deterministisch, schnell und stabil sein (keine UI-Redirects, klare 401/403/404).
 

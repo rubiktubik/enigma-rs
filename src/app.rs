@@ -50,8 +50,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route(
-            "/api/v1/external-secrets/{project}/{env}/{*path}",
-            get(eso::fetch_external_secret),
+            "/api/v1/eso/fetch",
+            get(eso::fetch_external_secret_query).post(eso::fetch_external_secret_body),
         )
         .route(
             "/api/v1/projects/{project}/api-keys",

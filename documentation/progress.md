@@ -7,12 +7,13 @@ Stand
 - Auth begonnen: Sessions-Tabelle, Login/Logout-Endpunkte, Passwort-Hashing (Argon2id) und API-Key-Verifikation (Bearer <uuid>.<secret>).
 - RBAC-Grundlagen: Rollen-Enum, Scope-Guards und Middleware-Helfer fuer API-Key-Scopes.
 - API-Key Endpunkte umgesetzt: Create/List/Delete je Projekt inkl. Token-Generierung und Hashing, Scope-Validierung, Tests.
-- ESO Fetch Endpoint angelegt und mit Scope-Check (eso:read) abgesichert; Pfad-Parsing validiert Key-Segment.
+- ESO Fetch Endpoint umgesetzt: Scope-Check (eso:read), Projektbindung an API-Key, Secret-Lookup und Entschluesselung inkl. Response {value, version}.
+- ESO Fetch im idiomatischen Webhook-Pattern ergaenzt: `GET /api/v1/eso/fetch?ref=<project>/<env>/<path>/<key>`.
+- ESO Fetch ergaenzt fuer POST-Webhook: `POST /api/v1/eso/fetch` mit JSON `{ \"ref\": \"<project>/<env>/<path>/<key>\" }`.
 - Secrets CRUD + Versionierung umgesetzt: List/Create/Update/Delete, Versions-Endpoints, AEAD-Verschluesselung mit AAD-Binding.
 
 Naechste Schritte
 - Error-Model und Request-ID in weiteren Endpoints konsistent verwenden.
-- ESO Fetch-Logik gegen Secrets umsetzen (403/404/200 Semantik).
 
 Offene Fragen
 - Keine offenen Fragen.
