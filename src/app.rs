@@ -111,7 +111,7 @@ async fn readyz(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Err(err) = sqlx::query_scalar::<_, i64>("SELECT 1")
+    if let Err(err) = sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.pool)
         .await
     {
