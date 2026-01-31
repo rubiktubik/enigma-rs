@@ -6,7 +6,7 @@
     <title>{{ base.title }}</title>
     <style>{{ base.style|safe }}</style>
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <div class="topbar">
         <div class="brand">Enigma</div>
         {% include "shared/partials/project_switcher.html" %}

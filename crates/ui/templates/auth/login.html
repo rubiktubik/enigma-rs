@@ -1,23 +1,27 @@
 {% extends "shared/layout.html" %}
 
+{% block body_class %}auth-page{% endblock %}
+
 {% block content %}
-<section class="auth-card">
-    <div class="auth-header">
-        <p class="eyebrow">Enigma Secret Server</p>
-        <h1>Sign in</h1>
-        <p class="subtle">Manage secrets across environments with Datastar-enhanced workflows.</p>
-    </div>
-    <form method="post" action="/ui/login" class="form-grid">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <label>
-            <span>Email</span>
-            <input name="email" type="email" placeholder="you@company.com" required>
-        </label>
-        <label>
-            <span>Password</span>
-            <input name="password" type="password" placeholder="••••••••" required>
-        </label>
-        <button class="btn primary" type="submit">Continue</button>
-    </form>
-</section>
+<div class="auth-layout">
+    <section class="auth-card">
+        <div class="auth-header">
+            <p class="eyebrow">Enigma Secret Server</p>
+            <h1>Sign in</h1>
+            <p class="subtle">Manage secrets across environments with Datastar-enhanced workflows.</p>
+        </div>
+        <form method="post" action="/ui/login" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <label>
+                <span>Email</span>
+                <input name="email" type="email" placeholder="you@company.com" required>
+            </label>
+            <label>
+                <span>Password</span>
+                <input name="password" type="password" placeholder="••••••••" required>
+            </label>
+            <button class="btn primary" type="submit">Continue</button>
+        </form>
+    </section>
+</div>
 {% endblock %}
