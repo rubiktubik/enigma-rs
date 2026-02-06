@@ -1,0 +1,21 @@
+{% extends "shared/layout.html" %} {% block content %}
+<section class="auth-card">
+    <div class="auth-header">
+        <p class="eyebrow">Welcome</p>
+        <h1>Set your password</h1>
+        <p class="subtle">Choose a new password to finish onboarding.</p>
+    </div>
+    <form method="post" action="/ui/onboarding" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+        <label>
+            <span>New password</span>
+            <input name="password" type="password" required />
+        </label>
+        <label>
+            <span>Confirm password</span>
+            <input name="password_confirm" type="password" required />
+        </label>
+        <button class="btn primary" type="submit">Update password</button>
+    </form>
+</section>
+{% endblock %}

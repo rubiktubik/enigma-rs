@@ -1,0 +1,113 @@
+{% extends "shared/layout.html" %} {% block content %}
+<section class="section">
+    <div class="section-header">
+        <div>
+            <p class="eyebrow">Admin</p>
+            <h1>Directory</h1>
+            <p class="subtle">Create projects, add users, and manage access.</p>
+        </div>
+    </div>
+</section>
+
+<section class="section">
+    <div class="panel split">
+        <div>
+            <h3>Create project</h3>
+            <form method="post" action="/ui/admin/projects" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+                <label>
+                    <span>Project slug</span>
+                    <input
+                        name="slug"
+                        type="text"
+                        placeholder="acme-prod"
+                        required
+                    />
+                </label>
+                <label>
+                    <span>Name</span>
+                    <input
+                        name="name"
+                        type="text"
+                        placeholder="Acme Production"
+                        required
+                    />
+                </label>
+                <button class="btn primary" type="submit">
+                    Create project
+                </button>
+            </form>
+        </div>
+        <div>
+            <h3>Create user</h3>
+            <form method="post" action="/ui/admin/users" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+                <label>
+                    <span>Email</span>
+                    <input
+                        name="email"
+                        type="email"
+                        placeholder="user@company.com"
+                        required
+                    />
+                </label>
+                <label>
+                    <span>Temporary password</span>
+                    <input
+                        name="temp_password"
+                        type="text"
+                        placeholder="Temp password"
+                        required
+                    />
+                </label>
+                <button class="btn primary" type="submit">Create user</button>
+            </form>
+        </div>
+        <div>
+            <h3>Assign user to project</h3>
+            <form method="post" action="/ui/admin/members" class="form-grid">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+                <label>
+                    <span>Project</span>
+                    <select name="project" required>
+                        {% for project in projects %}
+                        <option value="{{ project.slug }}">
+                            {{ project.name }} ({{ project.slug }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>
+                    <span>User</span>
+                    <select name="email" required>
+                        {% for user in users %}
+                        <option value="{{ user.email }}">
+                            {{ user.email }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>
+                    <span>Role</span>
+                    <select name="role" required>
+                        {% for option in role_options %}
+                        <option
+                            value="{{ option.value }}"
+                            {%
+                            if
+                            option.selected
+                            %}selected{%
+                            endif
+                            %}
+                        >
+                            {{ option.label }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="btn primary" type="submit">Assign member</button>
+            </form>
+        </div>
+    </div>
+</section>
+{% endblock %}

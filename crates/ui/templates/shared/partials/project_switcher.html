@@ -1,0 +1,16 @@
+{% if base.layout.has_projects %}
+<div class="project-switcher">
+    <label>
+        <span class="subtle">Project</span>
+        <select onchange="location = this.value">
+            {% for project in base.layout.projects %}
+                {% if project.is_active %}
+                    <option value="{{ project.url }}" selected>{{ project.name }}</option>
+                {% else %}
+                    <option value="{{ project.url }}">{{ project.name }}</option>
+                {% endif %}
+            {% endfor %}
+        </select>
+    </label>
+</div>
+{% endif %}

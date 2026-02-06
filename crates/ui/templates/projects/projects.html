@@ -1,0 +1,24 @@
+{% extends "shared/layout.html" %}
+
+{% block content %}
+<section class="section">
+    <div class="section-header">
+        <div>
+            <h1>Your projects</h1>
+            <p class="subtle">Switch contexts quickly. Each project maps to an isolated namespace.</p>
+        </div>
+    </div>
+    <div class="project-grid">
+        {% for project in projects %}
+        <a class="project-card" href="{{ project.url }}" style="animation-delay: {{ project.delay }}ms;">
+            <div>
+                <h3>{{ project.name }}</h3>
+                <p>{{ project.slug }}</p>
+            </div>
+            <span class="pill">{{ project.role }}</span>
+        </a>
+        {% endfor %}
+    </div>
+    <div class="hint">Need access? Ask a project owner to add your account.</div>
+</section>
+{% endblock %}

@@ -1,0 +1,7 @@
+target
+.git
+.github
+documentation
+e2e
+scripts
+**/*.log
