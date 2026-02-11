@@ -23,10 +23,10 @@ pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<(), io::Error> {
     let row = sqlx::query("SELECT COUNT(*) as count FROM users WHERE is_admin = true")
         .fetch_one(pool)
         .await
-        .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+        .map_err(|err| io::Error::other(err.to_string()))?;
     let count: i64 = row
         .try_get("count")
-        .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+        .map_err(|err| io::Error::other(err.to_string()))?;
     if count > 0 {
         let Some(admin_email) = admin_email else {
             warn!("ADMIN_EMAIL not set; skipping admin password reset");
@@ -40,7 +40,7 @@ pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<(), io::Error> {
         .bind(&admin_email)
         .fetch_optional(pool)
         .await
-        .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+        .map_err(|err| io::Error::other(err.to_string()))?;
 
         let Some(row) = row else {
             return Ok(());
@@ -48,23 +48,23 @@ pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<(), io::Error> {
 
         let user_id: uuid::Uuid = row
             .try_get("id")
-            .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+            .map_err(|err| io::Error::other(err.to_string()))?;
         let email: String = row
             .try_get("email")
-            .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+            .map_err(|err| io::Error::other(err.to_string()))?;
 
         let mut bytes = [0u8; 18];
         rand::rngs::OsRng.fill_bytes(&mut bytes);
         let password = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-        let password_hash = hash_password(&password)
-            .map_err(|err| io::Error::new(io::ErrorKind::Other, err.message().to_string()))?;
+        let password_hash =
+            hash_password(&password).map_err(|err| io::Error::other(err.message().to_string()))?;
 
         sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
             .bind(password_hash)
             .bind(user_id)
             .execute(pool)
             .await
-            .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+            .map_err(|err| io::Error::other(err.to_string()))?;
 
         info!(
             "admin password reset; email: {}; temporary password: {}",
@@ -82,8 +82,8 @@ pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<(), io::Error> {
     let mut bytes = [0u8; 18];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     let password = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let password_hash = hash_password(&password)
-        .map_err(|err| io::Error::new(io::ErrorKind::Other, err.message().to_string()))?;
+    let password_hash =
+        hash_password(&password).map_err(|err| io::Error::other(err.message().to_string()))?;
 
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, created_at, is_admin, must_change_password) \
@@ -93,7 +93,7 @@ pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<(), io::Error> {
     .bind(password_hash)
     .execute(pool)
     .await
-    .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
+    .map_err(|err| io::Error::other(err.to_string()))?;
 
     info!("bootstrap admin created; temporary password: {}", password);
     Ok(())
