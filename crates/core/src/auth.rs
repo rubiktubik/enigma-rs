@@ -1,13 +1,19 @@
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+};
+use async_trait::async_trait;
 use axum::{
-    extract::{FromRequestParts, State},
-    http::{request::Parts, HeaderValue, StatusCode},
-    response::IntoResponse,
     Json,
+    extract::{FromRequestParts, State},
+    http::{HeaderValue, StatusCode, request::Parts},
+    response::IntoResponse,
 };
 use axum_extra::extract::CookieJar;
-use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-    Argon2,
+use enigma_domain::auth::{
+    LoginCommand, LoginError, LoginService, PasswordHashError,
+    PasswordHasher as DomainPasswordHasher, SessionRepository, UserCredentials,
+    UserCredentialsRepository,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -54,6 +60,12 @@ pub struct LoginResponse {
     pub user_id: Uuid,
 }
 
+#[derive(Debug)]
+pub struct LoginSession {
+    pub user_id: Uuid,
+    pub cookie: cookie::Cookie<'static>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ApiKeyAuth {
     pub id: Uuid,
@@ -66,15 +78,124 @@ pub struct SessionUser {
     pub user_id: Uuid,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct Argon2PasswordHasherAdapter;
+
+impl DomainPasswordHasher for Argon2PasswordHasherAdapter {
+    fn hash_password(&self, password: &str) -> Result<String, PasswordHashError> {
+        let salt = SaltString::generate(&mut rand::rngs::OsRng);
+        let hash = Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map_err(|_| PasswordHashError::HashingFailed)?;
+        Ok(hash.to_string())
+    }
+
+    fn verify_password(&self, password: &str, hash: &str) -> bool {
+        let parsed = PasswordHash::new(hash);
+        let Ok(parsed) = parsed else {
+            return false;
+        };
+
+        Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok()
+    }
+}
+
+struct SqlxUserCredentialsRepository<'a> {
+    pool: &'a PgPool,
+}
+
+#[async_trait]
+impl UserCredentialsRepository for SqlxUserCredentialsRepository<'_> {
+    async fn find_by_email(&self, email: &str) -> Result<Option<UserCredentials>, LoginError> {
+        let row = sqlx::query(
+            "SELECT id, password_hash, disabled_at IS NOT NULL AS disabled \
+             FROM users WHERE email = $1",
+        )
+        .bind(email)
+        .fetch_optional(self.pool)
+        .await
+        .map_err(|_| LoginError::UserRepository)?;
+
+        row.map(|row| {
+            let id = row.try_get("id").map_err(|_| LoginError::UserRepository)?;
+            let password_hash = row
+                .try_get("password_hash")
+                .map_err(|_| LoginError::UserRepository)?;
+            let disabled = row
+                .try_get("disabled")
+                .map_err(|_| LoginError::UserRepository)?;
+            Ok(UserCredentials {
+                id,
+                password_hash,
+                disabled,
+            })
+        })
+        .transpose()
+    }
+}
+
+struct SqlxSessionRepository<'a> {
+    pool: &'a PgPool,
+}
+
+#[async_trait]
+impl SessionRepository for SqlxSessionRepository<'_> {
+    async fn create_session(&self, user_id: Uuid, ttl_days: i64) -> Result<Uuid, LoginError> {
+        let session_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sessions (id, user_id, expires_at) \
+             VALUES ($1, $2, now() + ($3 || ' days')::interval)",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(ttl_days)
+        .execute(self.pool)
+        .await
+        .map_err(|_| LoginError::SessionRepository)?;
+
+        Ok(session_id)
+    }
+}
+
+pub async fn login_user(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+) -> Result<LoginSession, AppError> {
+    let users = SqlxUserCredentialsRepository { pool };
+    let sessions = SqlxSessionRepository { pool };
+    let hasher = Argon2PasswordHasherAdapter;
+    let service = LoginService::new(&users, &sessions, &hasher, SESSION_TTL_DAYS);
+
+    let result = service
+        .execute(&LoginCommand {
+            email: email.to_string(),
+            password: password.to_string(),
+        })
+        .await
+        .map_err(map_login_error)?;
+
+    Ok(LoginSession {
+        user_id: result.user_id,
+        cookie: build_session_cookie(result.session_id),
+    })
+}
+
 pub async fn login(
     State(state): State<AppState>,
     jar: CookieJar,
     Json(payload): Json<LoginRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let user_id = authenticate_user(&state.pool, &payload.email, &payload.password).await?;
-    let cookie = issue_session_cookie(&state.pool, user_id).await?;
-    let jar = jar.add(cookie);
-    Ok((jar, Json(LoginResponse { user_id })))
+    let login = login_user(&state.pool, &payload.email, &payload.password).await?;
+    let jar = jar.add(login.cookie);
+    Ok((
+        jar,
+        Json(LoginResponse {
+            user_id: login.user_id,
+        }),
+    ))
 }
 
 pub async fn logout(
@@ -116,8 +237,8 @@ impl FromRequestParts<AppState> for ApiKeyAuth {
         let token = parse_bearer_token(header)
             .ok_or_else(|| AppError::unauthorized("invalid authorization"))?;
 
-        let (id, secret) = parse_api_token(token)
-            .map_err(|_| AppError::unauthorized("invalid token"))?;
+        let (id, secret) =
+            parse_api_token(token).map_err(|_| AppError::unauthorized("invalid token"))?;
 
         let row = sqlx::query("SELECT token_hash, scopes, project_id FROM api_keys WHERE id = $1")
             .bind(id)
@@ -181,37 +302,21 @@ impl FromRequestParts<AppState> for SessionUser {
 }
 
 pub fn hash_password(password: &str) -> Result<String, AppError> {
-    let salt = SaltString::generate(&mut rand::rngs::OsRng);
-    let argon2 = Argon2::default();
-    let hash = argon2
-        .hash_password(password.as_bytes(), &salt)
-        .map_err(|_| AppError::internal("failed to hash password"))?;
-    Ok(hash.to_string())
+    Argon2PasswordHasherAdapter
+        .hash_password(password)
+        .map_err(|_| AppError::internal("failed to hash password"))
 }
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
-    let parsed = PasswordHash::new(hash);
-    let Ok(parsed) = parsed else {
-        return false;
-    };
-    Argon2::default()
-        .verify_password(password.as_bytes(), &parsed)
-        .is_ok()
+    Argon2PasswordHasherAdapter.verify_password(password, hash)
 }
 
 async fn create_session(pool: &PgPool, user_id: Uuid) -> Result<Uuid, AppError> {
-    let session_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO sessions (id, user_id, expires_at) \
-         VALUES ($1, $2, now() + ($3 || ' days')::interval)",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .bind(SESSION_TTL_DAYS)
-    .execute(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to create session"))?;
-    Ok(session_id)
+    let repository = SqlxSessionRepository { pool };
+    repository
+        .create_session(user_id, SESSION_TTL_DAYS)
+        .await
+        .map_err(|_| AppError::internal("failed to create session"))
 }
 
 pub async fn authenticate_user(
@@ -219,36 +324,22 @@ pub async fn authenticate_user(
     email: &str,
     password: &str,
 ) -> Result<Uuid, AppError> {
-    let row = sqlx::query(
-        "SELECT id, password_hash, disabled_at IS NOT NULL AS disabled \
-         FROM users WHERE email = $1",
-    )
-    .bind(email)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| AppError::internal("failed to query user"))?;
+    let users = SqlxUserCredentialsRepository { pool };
+    let user = users
+        .find_by_email(email)
+        .await
+        .map_err(map_login_error)?
+        .ok_or_else(|| AppError::unauthorized("invalid credentials"))?;
 
-    let row = row.ok_or_else(|| AppError::unauthorized("invalid credentials"))?;
-
-    let disabled: bool = row
-        .try_get("disabled")
-        .map_err(|_| AppError::internal("failed to read user state"))?;
-    if disabled {
+    if user.disabled {
         return Err(AppError::forbidden("account disabled"));
     }
 
-    let user_id: Uuid = row
-        .try_get("id")
-        .map_err(|_| AppError::internal("failed to read user id"))?;
-    let password_hash: String = row
-        .try_get("password_hash")
-        .map_err(|_| AppError::internal("failed to read password hash"))?;
-
-    if !verify_password(password, &password_hash) {
+    if !verify_password(password, &user.password_hash) {
         return Err(AppError::unauthorized("invalid credentials"));
     }
 
-    Ok(user_id)
+    Ok(user.id)
 }
 
 pub async fn issue_session_cookie(
@@ -256,27 +347,34 @@ pub async fn issue_session_cookie(
     user_id: Uuid,
 ) -> Result<cookie::Cookie<'static>, AppError> {
     let session_id = create_session(pool, user_id).await?;
+    Ok(build_session_cookie(session_id))
+}
+
+fn build_session_cookie(session_id: Uuid) -> cookie::Cookie<'static> {
     let mut cookie = cookie::Cookie::new(SESSION_COOKIE, session_id.to_string());
     cookie.set_http_only(true);
     cookie.set_same_site(cookie::SameSite::Lax);
     cookie.set_path("/");
-    Ok(cookie)
+    cookie
+}
+
+fn map_login_error(err: LoginError) -> AppError {
+    match err {
+        LoginError::InvalidCredentials => AppError::unauthorized("invalid credentials"),
+        LoginError::AccountDisabled => AppError::forbidden("account disabled"),
+        LoginError::UserRepository => AppError::internal("failed to query user"),
+        LoginError::SessionRepository => AppError::internal("failed to create session"),
+    }
 }
 
 fn parse_bearer_token(header: &HeaderValue) -> Option<&str> {
     let value = header.to_str().ok()?;
     let token = value.strip_prefix("Bearer ")?;
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+    if token.is_empty() { None } else { Some(token) }
 }
 
 fn parse_api_token(token: &str) -> Result<(Uuid, String), AuthError> {
-    let (id, secret) = token
-        .split_once('.')
-        .ok_or(AuthError::InvalidTokenFormat)?;
+    let (id, secret) = token.split_once('.').ok_or(AuthError::InvalidTokenFormat)?;
     let id = Uuid::parse_str(id).map_err(|_| AuthError::InvalidTokenFormat)?;
     if secret.is_empty() {
         return Err(AuthError::InvalidTokenFormat);

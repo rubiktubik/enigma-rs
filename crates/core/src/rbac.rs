@@ -1,11 +1,7 @@
 use std::str::FromStr;
 
 use axum::{
-    body::Body,
-    extract::FromRequestParts,
-    http::Request,
-    middleware::Next,
-    response::Response,
+    body::Body, extract::FromRequestParts, http::Request, middleware::Next, response::Response,
 };
 
 use crate::{auth::ApiKeyAuth, error::AppError, state::AppState};
@@ -75,8 +71,8 @@ pub async fn require_api_key_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
     use axum::response::IntoResponse;
+    use uuid::Uuid;
 
     #[test]
     fn role_parsing_and_display() {
@@ -98,6 +94,9 @@ mod tests {
         };
         assert!(ensure_scope(&auth, SCOPE_SECRETS_READ).is_ok());
         let err = ensure_scope(&auth, SCOPE_SECRETS_WRITE).unwrap_err();
-        assert_eq!(err.into_response().status(), axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(
+            err.into_response().status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
     }
 }

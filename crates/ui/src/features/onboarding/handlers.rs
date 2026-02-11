@@ -10,7 +10,9 @@ use enigma_core::state::AppState;
 use crate::features::onboarding::{models::PasswordChangeForm, views::OnboardingTemplate};
 use crate::shared::{
     db,
-    helpers::{ensure_csrf_cookie, load_page_context, ui_error_response, ui_login_or_error, validate_csrf},
+    helpers::{
+        ensure_csrf_cookie, load_page_context, ui_error_response, ui_login_or_error, validate_csrf,
+    },
     layout,
     models::ProjectQuery,
     views::render_template,

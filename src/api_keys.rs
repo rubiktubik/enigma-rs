@@ -1,8 +1,8 @@
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use enigma_core::{
     access::{ensure_owner_or_maintainer, require_project_role},
-    api_keys::{generate_api_token, validate_create_request, ApiKeyCreateRequest},
+    api_keys::{ApiKeyCreateRequest, generate_api_token, validate_create_request},
     auth::SessionUser,
     error::AppError,
     state::AppState,
@@ -133,19 +133,16 @@ pub async fn delete_api_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::StatusCode;
     use axum::{body::Body, http::Request};
     use base64::Engine;
-    use tower::ServiceExt;
-    use axum::http::StatusCode;
     use enigma_core::{crypto::KekStore, rbac::SCOPE_SECRETS_READ, state::AppState};
+    use tower::ServiceExt;
 
     #[test]
     fn generate_api_token_parses_with_uuid_prefix() {
         let (id, token, _hash) = generate_api_token().unwrap();
-        let prefix = token
-            .split_once('.')
-            .map(|(left, _)| left)
-            .unwrap();
+        let prefix = token.split_once('.').map(|(left, _)| left).unwrap();
         assert_eq!(prefix, id.to_string());
     }
 

@@ -9,7 +9,10 @@ use enigma_core::state::AppState;
 
 use crate::features::projects::views::{ProjectCardView, ProjectsTemplate};
 use crate::shared::{
-    helpers::{ensure_csrf_cookie, load_page_context, redirect_if_onboarding, ui_error_response, ui_login_or_error},
+    helpers::{
+        ensure_csrf_cookie, load_page_context, redirect_if_onboarding, ui_error_response,
+        ui_login_or_error,
+    },
     layout,
     models::ProjectQuery,
     views::render_template,
@@ -39,10 +42,7 @@ async fn projects_page(
         .iter()
         .enumerate()
         .map(|(idx, project)| ProjectCardView {
-            url: format!(
-                "/ui/projects/{}/envs/{}/secrets",
-                project.slug, default_env
-            ),
+            url: format!("/ui/projects/{}/envs/{}/secrets", project.slug, default_env),
             name: project.name.clone(),
             slug: project.slug.clone(),
             role: project.role.as_str().to_string(),

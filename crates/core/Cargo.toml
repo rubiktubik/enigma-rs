@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 argon2 = "0.5"
+async-trait = "0.1"
 axum = "0.8"
 axum-extra = { version = "0.10", features = ["cookie"] }
 base64 = "0.22"
@@ -16,3 +17,4 @@ serde_json = "1"
 sqlx = { version = "0.8", features = ["macros", "postgres", "runtime-tokio", "uuid","tls-rustls-ring-native-roots"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+enigma-domain = { path = "../domain" }

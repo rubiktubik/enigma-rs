@@ -2,10 +2,10 @@ use std::{collections::HashMap, env};
 
 use base64::Engine;
 use chacha20poly1305::{
-    aead::{Aead, AeadCore, Payload},
     ChaCha20Poly1305, Key, KeyInit,
+    aead::{Aead, AeadCore, Payload},
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -301,10 +301,7 @@ mod tests {
             secret_id: "sec-1",
         };
         let payload = encrypt(b"top-secret", &aad, &keks).unwrap();
-        let bad_aad = SecretAad {
-            version: 2,
-            ..aad
-        };
+        let bad_aad = SecretAad { version: 2, ..aad };
         let err = decrypt(&payload, &bad_aad, &keks).unwrap_err();
         assert!(matches!(err, CryptoError::Decrypt));
     }

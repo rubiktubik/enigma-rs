@@ -19,7 +19,10 @@ use crate::shared::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/ui/login", axum::routing::get(login_page).post(login_submit))
+        .route(
+            "/ui/login",
+            axum::routing::get(login_page).post(login_submit),
+        )
         .route("/ui/logout", axum::routing::post(logout_submit))
 }
 
@@ -54,22 +57,21 @@ async fn login_submit(
         return ui_error_response(err, None);
     }
 
-    let user_id =
-        match auth::authenticate_user(&state.pool, &payload.email, &payload.password).await {
-            Ok(user_id) => user_id,
-            Err(_) => {
-                let redirect = "/ui/login?error=Invalid%20credentials";
-                return Redirect::to(redirect).into_response();
-            }
-        };
-
-    let cookie = match auth::issue_session_cookie(&state.pool, user_id).await {
-        Ok(cookie) => cookie,
+    let login = match auth::login_user(&state.pool, &payload.email, &payload.password).await {
+        Ok(login) => login,
+        Err(err) if err.status() == axum::http::StatusCode::UNAUTHORIZED => {
+            let redirect = "/ui/login?error=Invalid%20credentials";
+            return Redirect::to(redirect).into_response();
+        }
+        Err(err) if err.status() == axum::http::StatusCode::FORBIDDEN => {
+            let redirect = "/ui/login?error=Account%20disabled";
+            return Redirect::to(redirect).into_response();
+        }
         Err(err) => return ui_error_response(err, None),
     };
 
-    let jar = jar.add(cookie);
-    let user = match db::load_user(&state.pool, user_id).await {
+    let jar = jar.add(login.cookie);
+    let user = match db::load_user(&state.pool, login.user_id).await {
         Ok(user) => user,
         Err(err) => return ui_error_response(err, None),
     };

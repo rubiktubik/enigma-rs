@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use sqlx::{postgres::PgRow, Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
 use crate::{crypto::EncryptedSecret, error::AppError};
@@ -36,13 +36,26 @@ pub fn validate_update(payload: &UpdateSecretRequest) -> Result<(), AppError> {
 }
 
 pub enum SecretRest {
-    Secret { path: String, key: String },
-    Versions { path: String, key: String },
-    Version { path: String, key: String, version: i32 },
+    Secret {
+        path: String,
+        key: String,
+    },
+    Versions {
+        path: String,
+        key: String,
+    },
+    Version {
+        path: String,
+        key: String,
+        version: i32,
+    },
 }
 
 pub fn parse_secret_rest(rest: &str) -> Result<SecretRest, AppError> {
-    let segments = rest.split('/').filter(|entry| !entry.is_empty()).collect::<Vec<_>>();
+    let segments = rest
+        .split('/')
+        .filter(|entry| !entry.is_empty())
+        .collect::<Vec<_>>();
     if segments.len() < 2 {
         return Err(AppError::bad_request("path must include key"));
     }
@@ -70,7 +83,9 @@ pub fn split_path_key(segments: &[&str]) -> Result<(String, String), AppError> {
     if segments.len() < 2 {
         return Err(AppError::bad_request("path must include key"));
     }
-    let key = segments.last().ok_or_else(|| AppError::bad_request("missing key"))?;
+    let key = segments
+        .last()
+        .ok_or_else(|| AppError::bad_request("missing key"))?;
     let path = segments[..segments.len() - 1].join("/");
     Ok((path, key.to_string()))
 }

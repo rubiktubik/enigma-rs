@@ -1,4 +1,8 @@
-use axum::{Router, extract::State, response::{IntoResponse, Redirect}};
+use axum::{
+    Router,
+    extract::State,
+    response::{IntoResponse, Redirect},
+};
 use axum_extra::extract::CookieJar;
 
 use enigma_core::state::AppState;

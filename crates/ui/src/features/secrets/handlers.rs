@@ -220,127 +220,147 @@ async fn secret_detail_page(
         Err(err) => return ui_error_response(err, Some(&ctx)),
     };
 
-    let body = match parsed {
-        SecretRest::Secret { path, key } => {
-            let detail = match db::load_secret_latest(&state, ctx.user.id, &project, &env, &path, &key).await {
-                Ok(detail) => detail,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
-            };
-            let versions = match db::list_versions(&state.pool, ctx.user.id, &project, &env, &path, &key).await {
-                Ok(versions) => versions,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
-            };
+    let body =
+        match parsed {
+            SecretRest::Secret { path, key } => {
+                let detail =
+                    match db::load_secret_latest(&state, ctx.user.id, &project, &env, &path, &key)
+                        .await
+                    {
+                        Ok(detail) => detail,
+                        Err(err) => return ui_error_response(err, Some(&ctx)),
+                    };
+                let versions =
+                    match db::list_versions(&state.pool, ctx.user.id, &project, &env, &path, &key)
+                        .await
+                    {
+                        Ok(versions) => versions,
+                        Err(err) => return ui_error_response(err, Some(&ctx)),
+                    };
 
-            let versions = versions
-                .into_iter()
-                .map(|version| VersionLinkView {
-                    url: format!(
-                        "/ui/projects/{}/envs/{}/secrets/{}/{}/versions/{}",
-                        project, env, path, key, version.version
+                let versions = versions
+                    .into_iter()
+                    .map(|version| VersionLinkView {
+                        url: format!(
+                            "/ui/projects/{}/envs/{}/secrets/{}/{}/versions/{}",
+                            project, env, path, key, version.version
+                        ),
+                        version: version.version,
+                        created_at: version.created_at,
+                    })
+                    .collect::<Vec<_>>();
+
+                let template = SecretDetailTemplate {
+                    base: layout::base_context(
+                        format!("Secret · {project}"),
+                        Some(&ctx),
+                        query.notice.as_deref(),
+                        query.error.as_deref(),
+                        Some(ActiveNav::Secrets),
                     ),
-                    version: version.version,
-                    created_at: version.created_at,
-                })
-                .collect::<Vec<_>>();
+                    project: project.clone(),
+                    env: env.clone(),
+                    path: path.clone(),
+                    key: key.clone(),
+                    version: detail.version,
+                    created_at: detail.created_at,
+                    value: detail.value,
+                    versions,
+                    csrf: csrf.clone(),
+                    back_url: format!("/ui/projects/{project}/envs/{env}/secrets"),
+                    action_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
+                };
 
-            let template = SecretDetailTemplate {
-                base: layout::base_context(
-                    format!("Secret · {project}"),
-                    Some(&ctx),
-                    query.notice.as_deref(),
-                    query.error.as_deref(),
-                    Some(ActiveNav::Secrets),
-                ),
-                project: project.clone(),
-                env: env.clone(),
-                path: path.clone(),
-                key: key.clone(),
-                version: detail.version,
-                created_at: detail.created_at,
-                value: detail.value,
-                versions,
-                csrf: csrf.clone(),
-                back_url: format!("/ui/projects/{project}/envs/{env}/secrets"),
-                action_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
-            };
-
-            match render_template(template) {
-                Ok(body) => body,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
+                match render_template(template) {
+                    Ok(body) => body,
+                    Err(err) => return ui_error_response(err, Some(&ctx)),
+                }
             }
-        }
-        SecretRest::Versions { path, key } => {
-            let versions = match db::list_versions(&state.pool, ctx.user.id, &project, &env, &path, &key).await {
-                Ok(versions) => versions,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
-            };
-            let rows = versions
-                .into_iter()
-                .map(|version| VersionRowView {
-                    url: format!(
-                        "/ui/projects/{}/envs/{}/secrets/{}/{}/versions/{}",
-                        project, env, path, key, version.version
+            SecretRest::Versions { path, key } => {
+                let versions =
+                    match db::list_versions(&state.pool, ctx.user.id, &project, &env, &path, &key)
+                        .await
+                    {
+                        Ok(versions) => versions,
+                        Err(err) => return ui_error_response(err, Some(&ctx)),
+                    };
+                let rows = versions
+                    .into_iter()
+                    .map(|version| VersionRowView {
+                        url: format!(
+                            "/ui/projects/{}/envs/{}/secrets/{}/{}/versions/{}",
+                            project, env, path, key, version.version
+                        ),
+                        version: version.version,
+                        created_at: version.created_at,
+                        actor: version
+                            .created_by
+                            .map(|id| id.to_string())
+                            .unwrap_or_else(|| "system".to_string()),
+                    })
+                    .collect::<Vec<_>>();
+
+                let template = SecretVersionsTemplate {
+                    base: layout::base_context(
+                        format!("Secret · {project}"),
+                        Some(&ctx),
+                        query.notice.as_deref(),
+                        query.error.as_deref(),
+                        Some(ActiveNav::Secrets),
                     ),
-                    version: version.version,
-                    created_at: version.created_at,
-                    actor: version
-                        .created_by
-                        .map(|id| id.to_string())
-                        .unwrap_or_else(|| "system".to_string()),
-                })
-                .collect::<Vec<_>>();
+                    project: project.clone(),
+                    env: env.clone(),
+                    path: path.clone(),
+                    key: key.clone(),
+                    back_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
+                    rows,
+                };
 
-            let template = SecretVersionsTemplate {
-                base: layout::base_context(
-                    format!("Secret · {project}"),
-                    Some(&ctx),
-                    query.notice.as_deref(),
-                    query.error.as_deref(),
-                    Some(ActiveNav::Secrets),
-                ),
-                project: project.clone(),
-                env: env.clone(),
-                path: path.clone(),
-                key: key.clone(),
-                back_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
-                rows,
-            };
-
-            match render_template(template) {
-                Ok(body) => body,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
+                match render_template(template) {
+                    Ok(body) => body,
+                    Err(err) => return ui_error_response(err, Some(&ctx)),
+                }
             }
-        }
-        SecretRest::Version { path, key, version } => {
-            let detail = match db::load_secret_version(&state, ctx.user.id, &project, &env, &path, &key, version).await {
-                Ok(detail) => detail,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
-            };
+            SecretRest::Version { path, key, version } => {
+                let detail = match db::load_secret_version(
+                    &state,
+                    ctx.user.id,
+                    &project,
+                    &env,
+                    &path,
+                    &key,
+                    version,
+                )
+                .await
+                {
+                    Ok(detail) => detail,
+                    Err(err) => return ui_error_response(err, Some(&ctx)),
+                };
 
-            let template = SecretVersionDetailTemplate {
-                base: layout::base_context(
-                    format!("Secret · {project}"),
-                    Some(&ctx),
-                    query.notice.as_deref(),
-                    query.error.as_deref(),
-                    Some(ActiveNav::Secrets),
-                ),
-                project: project.clone(),
-                env: env.clone(),
-                path: path.clone(),
-                key: key.clone(),
-                version,
-                created_at: detail.created_at,
-                value: detail.value,
-                back_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
-            };
+                let template = SecretVersionDetailTemplate {
+                    base: layout::base_context(
+                        format!("Secret · {project}"),
+                        Some(&ctx),
+                        query.notice.as_deref(),
+                        query.error.as_deref(),
+                        Some(ActiveNav::Secrets),
+                    ),
+                    project: project.clone(),
+                    env: env.clone(),
+                    path: path.clone(),
+                    key: key.clone(),
+                    version,
+                    created_at: detail.created_at,
+                    value: detail.value,
+                    back_url: format!("/ui/projects/{project}/envs/{env}/secrets/{path}/{key}"),
+                };
 
-            match render_template(template) {
-                Ok(body) => body,
-                Err(err) => return ui_error_response(err, Some(&ctx)),
+                match render_template(template) {
+                    Ok(body) => body,
+                    Err(err) => return ui_error_response(err, Some(&ctx)),
+                }
             }
-        }
-    };
+        };
 
     (jar, Html(body)).into_response()
 }
@@ -399,12 +419,18 @@ async fn secret_action_submit(
             let target = if payload.action == "delete" {
                 format!(
                     "/ui/projects/{}/envs/{}/secrets?notice={notice}",
-                    project, env, notice = notice,
+                    project,
+                    env,
+                    notice = notice,
                 )
             } else {
                 format!(
                     "/ui/projects/{}/envs/{}/secrets/{}/{}?notice={notice}",
-                    project, env, path, key, notice = notice,
+                    project,
+                    env,
+                    path,
+                    key,
+                    notice = notice,
                 )
             };
             Redirect::to(&target).into_response()

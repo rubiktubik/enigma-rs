@@ -25,9 +25,18 @@ use crate::shared::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ui/admin", axum::routing::get(admin_page))
-        .route("/ui/admin/users", axum::routing::post(admin_user_create_submit))
-        .route("/ui/admin/projects", axum::routing::post(admin_project_create_submit))
-        .route("/ui/admin/members", axum::routing::post(admin_member_add_submit))
+        .route(
+            "/ui/admin/users",
+            axum::routing::post(admin_user_create_submit),
+        )
+        .route(
+            "/ui/admin/projects",
+            axum::routing::post(admin_project_create_submit),
+        )
+        .route(
+            "/ui/admin/members",
+            axum::routing::post(admin_member_add_submit),
+        )
 }
 
 async fn admin_page(
@@ -156,14 +165,7 @@ async fn admin_member_add_submit(
         return ui_error_response(AppError::forbidden("admin access required"), Some(&ctx));
     }
 
-    match db::admin_add_member(
-        &state.pool,
-        &payload.project,
-        &payload.email,
-        &payload.role,
-    )
-    .await
-    {
+    match db::admin_add_member(&state.pool, &payload.project, &payload.email, &payload.role).await {
         Ok(()) => Redirect::to("/ui/admin?notice=Member%20assigned").into_response(),
         Err(err) => ui_error_response(err, Some(&ctx)),
     }
