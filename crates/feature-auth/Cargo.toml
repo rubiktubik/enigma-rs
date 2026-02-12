@@ -1,0 +1,19 @@
+[package]
+name = "enigma-feature-auth"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+argon2 = "0.5"
+async-trait = "0.1"
+axum = "0.8"
+axum-extra = { version = "0.10", features = ["cookie"] }
+cookie = "0.18"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.8", features = ["macros", "postgres", "runtime-tokio", "uuid", "tls-rustls-ring-native-roots"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+enigma-core = { path = "../core" }
+enigma-ui = { path = "../ui" }

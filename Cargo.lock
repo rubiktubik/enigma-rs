@@ -500,7 +500,6 @@ dependencies = [
  "base64",
  "chacha20poly1305",
  "cookie",
- "enigma-domain",
  "rand",
  "serde",
  "serde_json",
@@ -510,12 +509,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "enigma-domain"
+name = "enigma-feature-auth"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "async-trait",
+ "axum",
+ "axum-extra",
+ "cookie",
+ "enigma-core",
+ "enigma-ui",
+ "rand",
+ "serde",
+ "sqlx",
  "thiserror",
- "tokio",
  "uuid",
 ]
 
@@ -530,6 +537,7 @@ dependencies = [
  "chacha20poly1305",
  "cookie",
  "enigma-core",
+ "enigma-feature-auth",
  "enigma-ui",
  "http-body-util",
  "rand",

@@ -1,5 +1,2 @@
-mod handlers;
-mod models;
-mod views;
-
-pub use handlers::router;
+pub(crate) mod models;
+pub(crate) mod views;

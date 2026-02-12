@@ -14,7 +14,8 @@ use tower_http::{
 };
 use tracing::warn;
 
-use enigma_core::{auth, error::AppError, state::AppState};
+use enigma_core::{error::AppError, state::AppState};
+use enigma_feature_auth::{router_api as auth_router_api, router_ui as auth_router_ui};
 
 use crate::{api_keys, eso, secrets};
 
@@ -47,8 +48,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/api/v1/auth/login", post(auth::login))
-        .route("/api/v1/auth/logout", post(auth::logout))
+        .merge(auth_router_api())
         .route(
             "/api/v1/eso/fetch",
             get(eso::fetch_external_secret_query).post(eso::fetch_external_secret_body),
@@ -71,6 +71,7 @@ pub fn build_router(state: AppState) -> Router {
                 .put(secrets::update_secret)
                 .delete(secrets::delete_secret),
         )
+        .merge(auth_router_ui())
         .merge(enigma_ui::router())
         .with_state(state)
         .layer(

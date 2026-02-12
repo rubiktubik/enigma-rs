@@ -1,3 +1,4 @@
+pub mod auth_support;
 mod features;
 mod shared;
 

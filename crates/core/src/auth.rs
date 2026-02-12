@@ -4,18 +4,10 @@ use argon2::{
 };
 use async_trait::async_trait;
 use axum::{
-    Json,
-    extract::{FromRequestParts, State},
-    http::{HeaderValue, StatusCode, request::Parts},
-    response::IntoResponse,
+    extract::FromRequestParts,
+    http::{HeaderValue, request::Parts},
 };
 use axum_extra::extract::CookieJar;
-use enigma_domain::auth::{
-    LoginCommand, LoginError, LoginService, PasswordHashError,
-    PasswordHasher as DomainPasswordHasher, SessionRepository, UserCredentials,
-    UserCredentialsRepository,
-};
-use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
@@ -49,23 +41,6 @@ pub enum AuthError {
     Database,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct LoginRequest {
-    pub email: String,
-    pub password: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct LoginResponse {
-    pub user_id: Uuid,
-}
-
-#[derive(Debug)]
-pub struct LoginSession {
-    pub user_id: Uuid,
-    pub cookie: cookie::Cookie<'static>,
-}
-
 #[derive(Debug, Clone)]
 pub struct ApiKeyAuth {
     pub id: Uuid,
@@ -81,7 +56,43 @@ pub struct SessionUser {
 #[derive(Debug, Clone, Copy, Default)]
 struct Argon2PasswordHasherAdapter;
 
-impl DomainPasswordHasher for Argon2PasswordHasherAdapter {
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+enum LoginError {
+    #[error("failed to load user credentials")]
+    UserRepository,
+    #[error("failed to create session")]
+    SessionRepository,
+}
+
+#[derive(Debug, Error)]
+enum PasswordHashError {
+    #[error("failed to hash password")]
+    HashingFailed,
+}
+
+trait CorePasswordHasher: Send + Sync {
+    fn hash_password(&self, password: &str) -> Result<String, PasswordHashError>;
+    fn verify_password(&self, password: &str, hash: &str) -> bool;
+}
+
+#[derive(Debug, Clone)]
+struct UserCredentials {
+    id: Uuid,
+    password_hash: String,
+    disabled: bool,
+}
+
+#[async_trait]
+trait UserCredentialsRepository: Send + Sync {
+    async fn find_by_email(&self, email: &str) -> Result<Option<UserCredentials>, LoginError>;
+}
+
+#[async_trait]
+trait SessionRepository: Send + Sync {
+    async fn create_session(&self, user_id: Uuid, ttl_days: i64) -> Result<Uuid, LoginError>;
+}
+
+impl CorePasswordHasher for Argon2PasswordHasherAdapter {
     fn hash_password(&self, password: &str) -> Result<String, PasswordHashError> {
         let salt = SaltString::generate(&mut rand::rngs::OsRng);
         let hash = Argon2::default()
@@ -157,64 +168,6 @@ impl SessionRepository for SqlxSessionRepository<'_> {
 
         Ok(session_id)
     }
-}
-
-pub async fn login_user(
-    pool: &PgPool,
-    email: &str,
-    password: &str,
-) -> Result<LoginSession, AppError> {
-    let users = SqlxUserCredentialsRepository { pool };
-    let sessions = SqlxSessionRepository { pool };
-    let hasher = Argon2PasswordHasherAdapter;
-    let service = LoginService::new(&users, &sessions, &hasher, SESSION_TTL_DAYS);
-
-    let result = service
-        .execute(&LoginCommand {
-            email: email.to_string(),
-            password: password.to_string(),
-        })
-        .await
-        .map_err(map_login_error)?;
-
-    Ok(LoginSession {
-        user_id: result.user_id,
-        cookie: build_session_cookie(result.session_id),
-    })
-}
-
-pub async fn login(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Json(payload): Json<LoginRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let login = login_user(&state.pool, &payload.email, &payload.password).await?;
-    let jar = jar.add(login.cookie);
-    Ok((
-        jar,
-        Json(LoginResponse {
-            user_id: login.user_id,
-        }),
-    ))
-}
-
-pub async fn logout(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> Result<impl IntoResponse, AppError> {
-    let Some(cookie) = jar.get(SESSION_COOKIE) else {
-        return Ok((jar, StatusCode::NO_CONTENT));
-    };
-
-    if let Ok(session_id) = Uuid::parse_str(cookie.value()) {
-        let _ = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1")
-            .bind(session_id)
-            .execute(&state.pool)
-            .await;
-    }
-
-    let jar = jar.remove(cookie::Cookie::from(SESSION_COOKIE));
-    Ok((jar, StatusCode::NO_CONTENT))
 }
 
 impl ApiKeyAuth {
@@ -360,8 +313,6 @@ fn build_session_cookie(session_id: Uuid) -> cookie::Cookie<'static> {
 
 fn map_login_error(err: LoginError) -> AppError {
     match err {
-        LoginError::InvalidCredentials => AppError::unauthorized("invalid credentials"),
-        LoginError::AccountDisabled => AppError::forbidden("account disabled"),
         LoginError::UserRepository => AppError::internal("failed to query user"),
         LoginError::SessionRepository => AppError::internal("failed to create session"),
     }

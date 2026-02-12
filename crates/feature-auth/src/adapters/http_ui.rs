@@ -2,35 +2,30 @@ use axum::{
     Form, Router,
     extract::{Query, State},
     response::{Html, IntoResponse, Redirect},
+    routing::{get, post},
 };
 use axum_extra::extract::CookieJar;
 use uuid::Uuid;
 
-use enigma_core::{auth, state::AppState};
-
-use crate::features::auth::{models::LoginForm, views::LoginTemplate};
-use crate::shared::{
-    db,
-    helpers::{ensure_csrf_cookie, ui_error_response, validate_csrf},
-    layout,
-    models::ProjectQuery,
-    views::render_template,
+use enigma_core::state::AppState;
+use enigma_ui::auth_support::{
+    LoginForm, LoginTemplate, ProjectQuery, ensure_csrf_cookie, render_template, ui_error_response,
+    validate_csrf,
 };
 
-pub fn router() -> Router<AppState> {
+use crate::application::{SESSION_COOKIE, login_user};
+
+pub fn router_ui() -> Router<AppState> {
     Router::new()
-        .route(
-            "/ui/login",
-            axum::routing::get(login_page).post(login_submit),
-        )
-        .route("/ui/logout", axum::routing::post(logout_submit))
+        .route("/ui/login", get(login_page).post(login_submit))
+        .route("/ui/logout", post(logout_submit))
 }
 
 async fn login_page(jar: CookieJar, Query(query): Query<ProjectQuery>) -> impl IntoResponse {
     let (jar, csrf) = ensure_csrf_cookie(jar);
 
     let template = LoginTemplate {
-        base: layout::base_context(
+        base: enigma_ui::auth_support::base_context(
             "Login",
             None,
             query.notice.as_deref(),
@@ -57,7 +52,7 @@ async fn login_submit(
         return ui_error_response(err, None);
     }
 
-    let login = match auth::login_user(&state.pool, &payload.email, &payload.password).await {
+    let login = match login_user(&state.pool, &payload.email, &payload.password).await {
         Ok(login) => login,
         Err(err) if err.status() == axum::http::StatusCode::UNAUTHORIZED => {
             let redirect = "/ui/login?error=Invalid%20credentials";
@@ -71,7 +66,7 @@ async fn login_submit(
     };
 
     let jar = jar.add(login.cookie);
-    let user = match db::load_user(&state.pool, login.user_id).await {
+    let user = match enigma_ui::auth_support::load_user(&state.pool, login.user_id).await {
         Ok(user) => user,
         Err(err) => return ui_error_response(err, None),
     };
@@ -82,7 +77,7 @@ async fn login_submit(
 }
 
 async fn logout_submit(State(state): State<AppState>, jar: CookieJar) -> impl IntoResponse {
-    let Some(cookie) = jar.get(auth::SESSION_COOKIE) else {
+    let Some(cookie) = jar.get(SESSION_COOKIE) else {
         return (jar, Redirect::to("/ui/login")).into_response();
     };
 
@@ -93,6 +88,6 @@ async fn logout_submit(State(state): State<AppState>, jar: CookieJar) -> impl In
             .await;
     }
 
-    let jar = jar.remove(cookie::Cookie::from(auth::SESSION_COOKIE));
+    let jar = jar.remove(cookie::Cookie::from(SESSION_COOKIE));
     (jar, Redirect::to("/ui/login?notice=Signed%20out")).into_response()
 }

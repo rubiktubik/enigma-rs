@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "crates/core", "crates/domain", "crates/ui"]
+members = [".", "crates/core", "crates/feature-auth", "crates/ui"]
 resolver = "2"
 
 [dependencies]
@@ -25,6 +25,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 enigma-core = { path = "crates/core" }
+enigma-feature-auth = { path = "crates/feature-auth" }
 enigma-ui = { path = "crates/ui" }
 
 [dev-dependencies]

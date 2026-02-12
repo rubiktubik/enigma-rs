@@ -1,6 +1,6 @@
 mod admin;
 mod api_keys;
-mod auth;
+pub(crate) mod auth;
 mod home;
 mod members;
 mod onboarding;
@@ -14,7 +14,6 @@ use enigma_core::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(home::router())
-        .merge(auth::router())
         .merge(onboarding::router())
         .merge(projects::router())
         .merge(secrets::router())
